@@ -685,7 +685,7 @@ function optionsFor(key){
 /* ชื่อคอลัมน์ภาษาอังกฤษในชีตดีพี -> ป้ายภาษาไทยบนหน้าจอ */
 var FIELD_LABEL={ division_name:'กิจการ', dept_name:'ภาค', sect_name:'แผนก',
   plant_no:'รหัสโรงงาน', plant_name:'โรงงาน', dp_date:'วันที่', dp_no:'เลขที่ DP',
-  driver_no:'รหัสคนขับ', driver_name:'ชื่อคนขับ', spd2_no:'เที่ยวที่', site_no:'รหัสหน่วยงาน',
+  driver_no:'รหัสคนขับ', driver_name:'ชื่อคนขับ', spd2_no:'ระยะขนส่ง', site_no:'รหัสหน่วยงาน',
   site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ' };
 function fieldLabel(k){ return FIELD_LABEL[k]||k; }
 function renderFilters(){
@@ -1064,7 +1064,7 @@ function renderDP(rows){
     {key:'truck_no',label:'เบอร์รถ',cls:'mid'},
     {key:'driver_no',label:'รหัสคนขับ',cls:'mid'},
     {key:'driver_name',label:'ชื่อคนขับ'},
-    {key:'spd2_no',label:'เที่ยวที่',cls:'mid'},
+    {key:'spd2_no',label:'ระยะขนส่ง',cls:'mid'},
     {key:'site_no',label:'รหัสหน่วยงาน',cls:'mid'},
     {key:'site_name',label:'ชื่อหน่วยงาน'},
     {key:'__qty',label:'จำนวน (คิว)',cls:'num',width:11,
@@ -1200,7 +1200,7 @@ var THEME_HEX={sda:'FF2563EB',training:'FF7C3AED',gps:'FF0D9488',reg:'FFD97706'}
 var TEXT_COLS = ['เบอร์รถ','รหัส จบส.','จบส.','vendor','เลข vendor','เลข vender',
                  'ทะเบียนรถ','รหัส รง.','รหัสโรงงาน','fleet_type_no',
                  'dp_no','เลขที่ dp','driver_no','รหัสคนขับ','site_no','รหัสหน่วยงาน',
-                 'truck_no','plant_no','spd2_no','เที่ยวที่'];
+                 'truck_no','plant_no','spd2_no','ระยะขนส่ง'];
 function isTextCol(c){
   var a=normKey(c.label), b=normKey(c.key);
   for(var i=0;i<TEXT_COLS.length;i++){
