@@ -16,6 +16,7 @@
   --trn:#7c3aed; --trn-soft:#ede9fe;
   --gps:#0d9488; --gps-soft:#ccfbf1;
   --reg:#d97706; --reg-soft:#fef3c7;
+  --dp:#db2777; --dp-soft:#fce7f3;
   --ok:#059669; --ok-soft:#d1fae5;
   --warn:#d97706; --warn-soft:#fef3c7;
   --bad:#dc2626; --bad-soft:#fee2e2;
@@ -79,6 +80,7 @@ nav.tabs button.on[data-tab="sda"]{background:linear-gradient(135deg,#2563eb,#3b
 nav.tabs button.on[data-tab="training"]{background:linear-gradient(135deg,#7c3aed,#a855f7);box-shadow:0 6px 16px rgba(124,58,237,.25)}
 nav.tabs button.on[data-tab="gps"]{background:linear-gradient(135deg,#0d9488,#14b8a6);box-shadow:0 6px 16px rgba(13,148,136,.25)}
 nav.tabs button.on[data-tab="reg"]{background:linear-gradient(135deg,#d97706,#f59e0b);box-shadow:0 6px 16px rgba(217,119,6,.25)}
+nav.tabs button.on[data-tab="dp"]{background:linear-gradient(135deg,#db2777,#f472b6);box-shadow:0 6px 16px rgba(219,39,119,.25)}
 nav.tabs button small{font-weight:400;opacity:.75;margin-left:6px}
 
 .panel{background:#fff;border-radius:var(--radius);box-shadow:0 2px 14px rgba(15,23,42,.07);padding:14px;margin-bottom:12px}
@@ -105,6 +107,7 @@ nav.tabs button small{font-weight:400;opacity:.75;margin-left:6px}
 .k-red{background:linear-gradient(135deg,#dc2626,#f87171)}
 .k-teal{background:linear-gradient(135deg,#0d9488,#2dd4bf)}
 .k-slate{background:linear-gradient(135deg,#475569,#94a3b8)}
+.k-pink{background:linear-gradient(135deg,#db2777,#f472b6)}
 
 /* ---------- Sub tabs / chips ---------- */
 .chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px}
@@ -461,7 +464,8 @@ function setUserStat(){
 /* =========================================================================
    2) โหลดไฟล์ Excel จากโฟลเดอร์เดียวกัน
    ========================================================================= */
-var DATA = { SDA:[], Traning:[], GPS:[], registration:[], loadedAt:null, source:'' };
+var DATA = { SDA:[], Traning:[], GPS:[], registration:[], dp:[], loadedAt:null, source:'' };
+var DP_SHEET = 'ดีพีรถนอกFleet';   // ชื่อชีตดีพีรถนอก Fleet ในไฟล์ Excel
 
 function sheetRows(wb,name){
   var key=null;
@@ -489,6 +493,7 @@ function parseWorkbook(buf,srcName){
   DATA.Traning      = sheetRows(wb,'Traning');
   DATA.GPS          = sheetRows(wb,'GPS');
   DATA.registration = sheetRows(wb,'registration');
+  DATA.dp           = sheetRows(wb,DP_SHEET);
   DATA.loadedAt=new Date(); DATA.source=srcName;
   prepare();
 }
@@ -528,7 +533,25 @@ function trainingInfo(row){
   if(/ไม่ผ่าน/.test(res)) return {cat:'fail',label:'ไม่ผ่าน',deadline:'',dateText:dText};
   return {cat:'pass',label:'ผ่าน',deadline:'',dateText:dText};
 }
+/* แปลง dp_date ของชีตดีพีรถนอก Fleet ให้ใช้กรองตามปี/เดือน และเรียงตามวันที่ได้ */
+function prepareDP(){
+  DATA.dp.forEach(function(r){
+    var raw=pick(r,['dp_date','วันที่']);
+    var d = isDate(raw)? raw : (/^\d{4}-\d{1,2}-\d{1,2}/.test(txt(raw))? new Date(txt(raw).slice(0,10)) : null);
+    if(d){
+      r['ปี']     = String(d.getFullYear());
+      r['เดือน']  = MONTHS[d.getMonth()];
+      r.__dpDate  = txt(d);
+      r.__dpSort  = d.getTime();
+    } else {
+      r['ปี']=''; r['เดือน']=''; r.__dpDate=txt(raw); r.__dpSort=0;
+    }
+    r.__qty = num(pick(r,['จำนวน (คิว)','จำนวน(คิว)','จำนวน']))||0;
+    r.__fee = num(pick(r,['ค่าขนส่ง (บาท/เที่ยว)','ค่าขนส่ง(บาท/เที่ยว)','ค่าขนส่ง']))||0;
+  });
+}
 function prepare(){
+  prepareDP();
   DATA.Traning.forEach(function(r){
     var t=trainingInfo(r);
     r.__cat=t.cat; r.__catLabel=t.label; r.__deadline=t.deadline; r.__date=t.dateText;
@@ -598,7 +621,11 @@ var TABS={
   reg:{ label:'ทะเบียนรถ', sheet:'registration', accent:'--reg',
         filters:['กิจการ','ภาค','แผนก','โรงงาน','ผู้รับเหมา','ขนาดรถ','ประเภทรถ','Status'],
         search:['เบอร์รถ','ทะเบียนรถ','ผู้รับเหมา','โรงงาน','ยี่ห้อรถ'],
-        period:['Year','Month'] }
+        period:['Year','Month'] },
+  dp:{  label:'ดีพีรถนอก Fleet', sheet:'dp', accent:'--dp',
+        filters:['division_name','dept_name','sect_name','plant_name','ผู้รับเหมา','truck_no','driver_name'],
+        search:['dp_no','truck_no','driver_no','driver_name','site_no','site_name','plant_name','ผู้รับเหมา'],
+        period:['ปี','เดือน'] }
 };
 var STATE={ tab:'sda', f:{}, q:'', page:1, size:100, sort:null, dir:1,
             sub:'all', sub2:'all', sub3:'all', view:'row' };
@@ -655,11 +682,17 @@ function optionsFor(key){
     return a.localeCompare(b,'th');
   });
 }
+/* ชื่อคอลัมน์ภาษาอังกฤษในชีตดีพี -> ป้ายภาษาไทยบนหน้าจอ */
+var FIELD_LABEL={ division_name:'กิจการ', dept_name:'ภาค', sect_name:'แผนก',
+  plant_no:'รหัสโรงงาน', plant_name:'โรงงาน', dp_date:'วันที่', dp_no:'เลขที่ DP',
+  driver_no:'รหัสคนขับ', driver_name:'ชื่อคนขับ', spd2_no:'เที่ยวที่', site_no:'รหัสหน่วยงาน',
+  site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ' };
+function fieldLabel(k){ return FIELD_LABEL[k]||k; }
 function renderFilters(){
   var cfg=TABS[STATE.tab], host=$('filters'), html='';
   (cfg.period||[]).concat(cfg.filters).forEach(function(k){
     var opts=optionsFor(k), cur=STATE.f[k]||'';
-    html+='<div class="f"><label>'+esc(k)+'</label><select data-k="'+esc(k)+'"><option value="">ทั้งหมด</option>'+
+    html+='<div class="f"><label>'+esc(fieldLabel(k))+'</label><select data-k="'+esc(k)+'"><option value="">ทั้งหมด</option>'+
       opts.map(function(o){ return '<option value="'+esc(o)+'"'+(o===cur?' selected':'')+'>'+esc(o)+'</option>'; }).join('')+
       '</select></div>';
   });
@@ -982,6 +1015,65 @@ function renderGPS(rows){
   ]);
 }
 
+/* ---------- แท็บ ดีพีรถนอก Fleet ---------- */
+function renderDP(rows){
+  var qty=0, fee=0, trucks={}, drivers={}, sites={}, byPlant={};
+  rows.forEach(function(r){
+    qty += r.__qty||0;
+    fee += r.__fee||0;
+    var t=txt(r['truck_no']);      if(t) trucks[t]=1;
+    var d=txt(r['driver_name']);   if(d) drivers[d]=1;
+    var s=txt(r['site_no']);       if(s) sites[s]=1;
+    var p=txt(r['plant_name'])||'(ไม่ระบุ)';
+    if(!byPlant[p]) byPlant[p]={trips:0,qty:0,fee:0};
+    byPlant[p].trips++; byPlant[p].qty+=r.__qty||0; byPlant[p].fee+=r.__fee||0;
+  });
+  $('kpis').innerHTML =
+    kpi('k-pink','จำนวนเที่ยว',nf(rows.length),'เที่ยว') +
+    kpi('k-blue','ปริมาณรวม',nf(Math.round(qty*100)/100),'คิว') +
+    kpi('k-amber','ค่าขนส่งรวม',nf(Math.round(fee)),'บาท') +
+    kpi('k-green','เฉลี่ยต่อเที่ยว',rows.length?nf(Math.round(fee/rows.length)):'-','บาท/เที่ยว') +
+    kpi('k-slate','รถ / คนขับ / หน่วยงาน',
+        nf(Object.keys(trucks).length)+' / '+nf(Object.keys(drivers).length)+' / '+nf(Object.keys(sites).length),'ไม่ซ้ำ');
+
+  var plist=Object.keys(byPlant).sort(function(a,b){ return byPlant[b].trips-byPlant[a].trips; });
+  var pmax=plist.length? byPlant[plist[0]].trips : 1;
+  $('extra').innerHTML = plist.length? ('<section class="panel"><h2>จำนวนเที่ยวตามโรงงาน</h2>'+
+    plist.map(function(k){
+      return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:7px">'+
+        '<div style="width:150px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(k)+'</div>'+
+        '<div class="bar" style="flex:1"><i style="width:'+(byPlant[k].trips/pmax*100).toFixed(0)+'%;background:#db2777"></i></div>'+
+        '<b style="width:62px;text-align:right;font-size:13px">'+nf(byPlant[k].trips)+' เที่ยว</b>'+
+        '<span style="width:92px;text-align:right;font-size:12.5px;color:var(--muted)">'+nf(Math.round(byPlant[k].fee))+' บาท</span></div>';
+    }).join('')+'</section>') : '';
+
+  $('subchips').innerHTML='';
+  $('legend').innerHTML='<span>ข้อมูลใบส่งของ (DP) ของรถนอก Fleet — 1 แถว = 1 เที่ยว</span>';
+  drawTable(rows,[
+    {key:'ผู้รับเหมา',label:'ผู้รับเหมา'},
+    {key:'division_name',label:'กิจการ'},
+    {key:'dept_name',label:'ภาค',cls:'mid'},
+    {key:'sect_name',label:'แผนก'},
+    {key:'plant_no',label:'รหัสโรงงาน',cls:'mid'},
+    {key:'plant_name',label:'โรงงาน'},
+    {key:'dp_date',label:'วันที่',cls:'mid',width:12,
+     val:function(r){ return r.__dpSort; },
+     text:function(r){ return r.__dpDate; },
+     html:function(r){ return '<td class="mid" data-k="วันที่" data-v="'+esc(r.__dpDate)+'">'+esc(r.__dpDate)+'</td>'; }},
+    {key:'dp_no',label:'เลขที่ DP',cls:'mid'},
+    {key:'truck_no',label:'เบอร์รถ',cls:'mid'},
+    {key:'driver_no',label:'รหัสคนขับ',cls:'mid'},
+    {key:'driver_name',label:'ชื่อคนขับ'},
+    {key:'spd2_no',label:'เที่ยวที่',cls:'mid'},
+    {key:'site_no',label:'รหัสหน่วยงาน',cls:'mid'},
+    {key:'site_name',label:'ชื่อหน่วยงาน'},
+    {key:'__qty',label:'จำนวน (คิว)',cls:'num',width:11,
+     text:function(r){ return r.__qty; }},
+    {key:'__fee',label:'ค่าขนส่ง (บาท/เที่ยว)',cls:'num',width:16,
+     text:function(r){ return r.__fee; }}
+  ]);
+}
+
 /* ลำดับที่ต้องการให้แสดงในกราฟสัดส่วนประเภทรถ (ใหญ่ก่อน แล้วค่อยเล็ก) */
 var TYPE_ORDER=['รถจดทะเบียน','รถเสริม','รถสำรอง','รถนอก Fleet','บัญชี1','บัญชี2'];
 function typeRank(k){
@@ -1070,6 +1162,7 @@ function render(){
   if(STATE.tab==='sda') renderSDA(rows);
   else if(STATE.tab==='training') renderTraining(rows);
   else if(STATE.tab==='gps') renderGPS(rows);
+  else if(STATE.tab==='dp') renderDP(rows);
   else renderReg(rows);
   renderTabbar();
 }
@@ -1105,7 +1198,9 @@ function renderTabbar(){
 var THEME_HEX={sda:'FF2563EB',training:'FF7C3AED',gps:'FF0D9488',reg:'FFD97706'};
 /* คอลัมน์รหัสต่าง ๆ — บังคับเป็นข้อความเสมอ ไม่ให้ Excel มองเป็นตัวเลข */
 var TEXT_COLS = ['เบอร์รถ','รหัส จบส.','จบส.','vendor','เลข vendor','เลข vender',
-                 'ทะเบียนรถ','รหัส รง.','รหัสโรงงาน','fleet_type_no'];
+                 'ทะเบียนรถ','รหัส รง.','รหัสโรงงาน','fleet_type_no',
+                 'dp_no','เลขที่ dp','driver_no','รหัสคนขับ','site_no','รหัสหน่วยงาน',
+                 'truck_no','plant_no','spd2_no','เที่ยวที่'];
 function isTextCol(c){
   var a=normKey(c.label), b=normKey(c.key);
   for(var i=0;i<TEXT_COLS.length;i++){
@@ -1134,7 +1229,7 @@ function numFormatFor(v){
 }
 function filterSummary(){
   var cfg=TABS[STATE.tab], parts=[];
-  (cfg.period||[]).concat(cfg.filters).forEach(function(k){ if(STATE.f[k]) parts.push(k+': '+STATE.f[k]); });
+  (cfg.period||[]).concat(cfg.filters).forEach(function(k){ if(STATE.f[k]) parts.push(fieldLabel(k)+': '+STATE.f[k]); });
   if(STATE.q) parts.push('ค้นหา: '+STATE.q);
   if(STATE.tab==='training'&&STATE.sub!=='all'){
     var m={pass:'ผ่าน',fail:'ไม่ผ่าน',pending:'ยังไม่อบรม',nojbs:'ไม่มี จบส.'};
@@ -1286,6 +1381,7 @@ function startSession(u){
 function afterData(){
   $('srcMeta').textContent = DATA.source+' · SDA '+nf(DATA.SDA.length)+' · อบรม '+nf(DATA.Traning.length)+
     ' · GPS '+nf(DATA.GPS.length)+' · ทะเบียน '+nf(DATA.registration.length)+
+    ' · ดีพี '+nf(DATA.dp.length)+
     ' · อัปเดต '+(DATA.loadedAt?DATA.loadedAt.toLocaleString('th-TH'):'-');
   STATE.f={}; STATE.q=''; STATE.page=1; STATE.sort=null;
   STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
