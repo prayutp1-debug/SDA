@@ -17,6 +17,7 @@
   --gps:#0d9488; --gps-soft:#ccfbf1;
   --reg:#d97706; --reg-soft:#fef3c7;
   --dp:#db2777; --dp-soft:#fce7f3;
+  --age:#0369a1; --age-soft:#e0f2fe;
   --ok:#059669; --ok-soft:#d1fae5;
   --warn:#d97706; --warn-soft:#fef3c7;
   --bad:#dc2626; --bad-soft:#fee2e2;
@@ -81,6 +82,7 @@ nav.tabs button.on[data-tab="training"]{background:linear-gradient(135deg,#7c3ae
 nav.tabs button.on[data-tab="gps"]{background:linear-gradient(135deg,#0d9488,#14b8a6);box-shadow:0 6px 16px rgba(13,148,136,.25)}
 nav.tabs button.on[data-tab="reg"]{background:linear-gradient(135deg,#d97706,#f59e0b);box-shadow:0 6px 16px rgba(217,119,6,.25)}
 nav.tabs button.on[data-tab="dp"]{background:linear-gradient(135deg,#db2777,#f472b6);box-shadow:0 6px 16px rgba(219,39,119,.25)}
+nav.tabs button.on[data-tab="age"]{background:linear-gradient(135deg,#0369a1,#38bdf8);box-shadow:0 6px 16px rgba(3,105,161,.25)}
 nav.tabs button small{font-weight:400;opacity:.75;margin-left:6px}
 
 .panel{background:#fff;border-radius:var(--radius);box-shadow:0 2px 14px rgba(15,23,42,.07);padding:14px;margin-bottom:12px}
@@ -108,6 +110,7 @@ nav.tabs button small{font-weight:400;opacity:.75;margin-left:6px}
 .k-teal{background:linear-gradient(135deg,#0d9488,#2dd4bf)}
 .k-slate{background:linear-gradient(135deg,#475569,#94a3b8)}
 .k-pink{background:linear-gradient(135deg,#db2777,#f472b6)}
+.k-sky{background:linear-gradient(135deg,#0369a1,#38bdf8)}
 
 /* ---------- Sub tabs / chips ---------- */
 .chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px}
@@ -464,8 +467,9 @@ function setUserStat(){
 /* =========================================================================
    2) โหลดไฟล์ Excel จากโฟลเดอร์เดียวกัน
    ========================================================================= */
-var DATA = { SDA:[], Traning:[], GPS:[], registration:[], dp:[], loadedAt:null, source:'' };
-var DP_SHEET = 'ดีพีรถนอกFleet';   // ชื่อชีตดีพีรถนอก Fleet ในไฟล์ Excel
+var DATA = { SDA:[], Traning:[], GPS:[], registration:[], dp:[], age:[], loadedAt:null, source:'' };
+var DP_SHEET  = 'ดีพีรถนอกFleet';   // ชื่อชีตดีพีรถนอก Fleet ในไฟล์ Excel
+var AGE_SHEET = 'อายุ จบส.';        // ชื่อชีตอายุ จบส. ในไฟล์ Excel
 
 function sheetRows(wb,name){
   var key=null;
@@ -494,6 +498,7 @@ function parseWorkbook(buf,srcName){
   DATA.GPS          = sheetRows(wb,'GPS');
   DATA.registration = sheetRows(wb,'registration');
   DATA.dp           = sheetRows(wb,DP_SHEET);
+  DATA.age          = sheetRows(wb,AGE_SHEET);
   DATA.loadedAt=new Date(); DATA.source=srcName;
   prepare();
 }
@@ -574,8 +579,39 @@ function prepareDP(){
     r.__fee = num(pick(r,['ค่าขนส่ง (บาท/เที่ยว)','ค่าขนส่ง(บาท/เที่ยว)','ค่าขนส่ง']))||0;
   });
 }
+/* ช่วงอายุสำหรับกรองและสรุป */
+var AGE_BANDS=[
+  {label:'ต่ำกว่า 30 ปี', lo:0,  hi:29, color:'#0ea5e9', fill:'FFE0F2FE', ink:'FF075985'},
+  {label:'30-39 ปี',      lo:30, hi:39, color:'#22c55e', fill:'FFDCFCE7', ink:'FF166534'},
+  {label:'40-49 ปี',      lo:40, hi:49, color:'#84cc16', fill:'FFECFCCB', ink:'FF4D7C0F'},
+  {label:'50-54 ปี',      lo:50, hi:54, color:'#eab308', fill:'FFFEF9C3', ink:'FF854D0E'},
+  {label:'55-59 ปี',      lo:55, hi:59, color:'#f97316', fill:'FFFFEDD5', ink:'FF9A3412'},
+  {label:'60 ปีขึ้นไป',   lo:60, hi:999,color:'#dc2626', fill:'FFFEE2E2', ink:'FF991B1B'}
+];
+function ageBand(a){
+  if(a==null||isNaN(a)) return '(ไม่ระบุ)';
+  for(var i=0;i<AGE_BANDS.length;i++){ if(a>=AGE_BANDS[i].lo && a<=AGE_BANDS[i].hi) return AGE_BANDS[i].label; }
+  return '(ไม่ระบุ)';
+}
+function bandOf(label){
+  for(var i=0;i<AGE_BANDS.length;i++){ if(AGE_BANDS[i].label===label) return AGE_BANDS[i]; }
+  return null;
+}
+function bandColor(label){ var b=bandOf(label); return b? b.color : '#94a3b8'; }
+function bandFill(label){  var b=bandOf(label); return b? b.fill  : null; }
+function bandInk(label){   var b=bandOf(label); return b? b.ink   : null; }
+function prepareAge(){
+  DATA.age.forEach(function(r){
+    r.__age  = num(pick(r,['อายุ จบส. (ปี)','อายุ จบส.(ปี)','อายุ จบส.','อายุ']));
+    r['ช่วงอายุ'] = ageBand(r.__age);
+    var fn=txt(pick(r,['ชื่อ'])), ln=txt(pick(r,['สกุล','นามสกุล']));
+    r.__name = (fn+' '+ln).trim();
+    r.__status = txt(pick(r,['สถานะ จบส A = Active','สถานะ จบส.','สถานะ จบส','สถานะ']));
+  });
+}
 function prepare(){
   prepareDP();
+  prepareAge();
   DATA.Traning.forEach(function(r){
     var t=trainingInfo(r);
     r.__cat=t.cat; r.__catLabel=t.label; r.__deadline=t.deadline; r.__date=t.dateText;
@@ -622,7 +658,7 @@ function canSee(row){
   if(!SESSION||SESSION.all) return true;
   var code=normUser(row['Vendor']);
   if(code && SESSION.code && code===normUser(SESSION.code)) return true;
-  var nm=normKey(row['ผู้รับเหมา']);
+  var nm=normKey(pick(row,['ผู้รับเหมา','ผรม.','ผรม']));
   return !!nm && nm===normKey(SESSION.name);
 }
 function scoped(list){ return (SESSION&&SESSION.all)?list:list.filter(canSee); }
@@ -649,7 +685,10 @@ var TABS={
   dp:{  label:'ดีพีรถนอก Fleet', sheet:'dp', accent:'--dp', dateRange:true,
         filters:['สัปดาห์','division_name','dept_name','sect_name','plant_name','ผู้รับเหมา','truck_no','driver_name'],
         search:['dp_no','truck_no','driver_no','driver_name','site_no','site_name','plant_name','ผู้รับเหมา'],
-        period:['ปี','เดือน'] }
+        period:['ปี','เดือน'] },
+  age:{ label:'อายุ จบส.', sheet:'age', accent:'--age',
+        filters:['กิจการ','โรงงาน','ผรม.','ช่วงอายุ'],
+        search:['รหัส จบส.','ชื่อ','สกุล','เบอร์รถ','ผรม.','โรงงาน'] }
 };
 var STATE={ tab:'sda', f:{}, q:'', page:1, size:100, sort:null, dir:1,
             sub:'all', sub2:'all', sub3:'all', view:'row', d1:'', d2:'' };
@@ -694,12 +733,20 @@ function monthIndex(v){
 }
 function isMonthKey(key){ return key==='เดือน'||key==='Month'; }
 function isWeekKey(key){ return key==='สัปดาห์'; }
+function isBandKey(key){ return key==='ช่วงอายุ'; }
+function bandRank(v){
+  for(var i=0;i<AGE_BANDS.length;i++){ if(AGE_BANDS[i].label===v) return i; }
+  return AGE_BANDS.length;
+}
 function optionsFor(key){
   var rows=applyFilters(baseRows(),key), set={};
   rows.forEach(function(r){ var v=txt(r[key]); if(v) set[v]=1; });
   var list=Object.keys(set);
   if(isWeekKey(key)){
     return list.sort(function(a,b){ return weekNo(a)-weekNo(b); });   // Week 5 มาก่อน Week 45
+  }
+  if(isBandKey(key)){
+    return list.sort(function(a,b){ return bandRank(a)-bandRank(b); });  // เรียงจากอายุน้อยไปมาก
   }
   if(isMonthKey(key)){
     return list.sort(function(a,b){
@@ -736,7 +783,7 @@ function dateBounds(){
 var FIELD_LABEL={ division_name:'กิจการ', dept_name:'ภาค', sect_name:'แผนก',
   plant_no:'รหัสโรงงาน', plant_name:'โรงงาน', dp_date:'วันที่', dp_no:'เลขที่ DP',
   driver_no:'รหัสคนขับ', driver_name:'ชื่อคนขับ', spd2_no:'ระยะขนส่ง', site_no:'รหัสหน่วยงาน',
-  site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ' };
+  site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ', 'ผรม.':'ผู้รับเหมา' };
 function fieldLabel(k){ return FIELD_LABEL[k]||k; }
 function renderFilters(){
   var cfg=TABS[STATE.tab], host=$('filters'), html='';
@@ -1149,6 +1196,80 @@ function renderDP(rows){
   ]);
 }
 
+/* ---------- แท็บ อายุ จบส. ---------- */
+function renderAge(rows){
+  var ages=[], band={}, senior=0, young=0;
+  rows.forEach(function(r){
+    if(r.__age!=null&&!isNaN(r.__age)){
+      ages.push(r.__age);
+      if(r.__age>=60) senior++;
+      if(r.__age<30)  young++;
+    }
+    var b=r['ช่วงอายุ']||'(ไม่ระบุ)';
+    band[b]=(band[b]||0)+1;
+  });
+  var avg=null, med=null, mn=null, mx=null;
+  if(ages.length){
+    var s=ages.slice().sort(function(a,b){ return a-b; });
+    avg = ages.reduce(function(t,a){ return t+a; },0)/ages.length;
+    med = s.length%2? s[(s.length-1)/2] : (s[s.length/2-1]+s[s.length/2])/2;
+    mn=s[0]; mx=s[s.length-1];
+  }
+  $('kpis').innerHTML =
+    kpi('k-sky','จำนวน จบส.',nf(rows.length),'คน') +
+    kpi('k-blue','อายุเฉลี่ย',avg==null?'-':(Math.round(avg*10)/10)+' ปี',(mn!=null?('ต่ำสุด '+mn+' · สูงสุด '+mx+' ปี'):'')) +
+    kpi('k-slate','อายุมัธยฐาน',med==null?'-':med+' ปี','ครึ่งหนึ่งอายุต่ำกว่านี้') +
+    kpi('k-red','อายุ 60 ปีขึ้นไป',nf(senior),rows.length?pct(senior/rows.length)+' ของทั้งหมด':'') +
+    kpi('k-green','อายุต่ำกว่า 30 ปี',nf(young),rows.length?pct(young/rows.length)+' ของทั้งหมด':'');
+
+  var order=AGE_BANDS.map(function(b){ return b.label; }).concat(['(ไม่ระบุ)']);
+  var blist=order.filter(function(b){ return band[b]; });
+  var bmax=1; blist.forEach(function(b){ if(band[b]>bmax) bmax=band[b]; });
+  $('extra').innerHTML = blist.length? ('<section class="panel"><h2>สัดส่วนช่วงอายุ จบส.</h2>'+
+    blist.map(function(b){
+      return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:7px">'+
+        '<div style="width:112px;font-size:13px">'+esc(b)+'</div>'+
+        '<div class="bar" style="flex:1"><i style="width:'+(band[b]/bmax*100).toFixed(0)+'%;background:'+bandColor(b)+'"></i></div>'+
+        '<b style="width:58px;text-align:right;font-size:13px">'+nf(band[b])+' คน</b>'+
+        '<span style="width:54px;text-align:right;font-size:12.5px;color:var(--muted)">'+(rows.length?pct(band[b]/rows.length):'-')+'</span></div>';
+    }).join('')+'</section>') : '';
+
+  $('subchips').innerHTML='';
+  $('legend').innerHTML='<span>แถบสีตามช่วงอายุ — เขียว = อายุน้อย, แดง = 60 ปีขึ้นไป</span>'+
+    '<span>สถานะ A = Active (ยังปฏิบัติงาน)</span>';
+  drawTable(rows,[
+    {key:'กิจการ',label:'กิจการ'},
+    {key:'โรงงาน',label:'โรงงาน'},
+    {key:'ผรม.',label:'ผู้รับเหมา'},
+    {key:'เบอร์รถ',label:'เบอร์รถ',cls:'mid'},
+    {key:'รหัส จบส.',label:'รหัส จบส.',cls:'mid'},
+    {key:'__name',label:'ชื่อ-นามสกุล'},
+    {key:'__status',label:'สถานะ',align:'center',
+     text:function(r){ return r.__status; },
+     fill:function(r){ return /^A/i.test(r.__status)? 'FFD1FAE5' : 'FFF1F5F9'; },
+     fontColor:function(r){ return /^A/i.test(r.__status)? 'FF065F46' : 'FF475569'; },
+     html:function(r){
+       var s=r.__status;
+       return '<td class="mid" data-k="สถานะ" data-v="'+esc(s)+'"><span class="badge '+(/^A/i.test(s)?'b-ok':'b-mute')+'">'+esc(s||'-')+'</span></td>';
+    }},
+    {key:'__age',label:'อายุ (ปี)',cls:'num',width:10,numType:'number',
+     text:function(r){ return r.__age; },
+     fontColor:function(r){ return bandInk(r['ช่วงอายุ']); },
+     html:function(r){
+       var a=r.__age, c=(a==null)?'#94a3b8':bandColor(ageBand(a));
+       return '<td class="num" data-k="อายุ (ปี)" data-v="'+esc(a==null?'-':a)+'"><b style="color:'+c+'">'+esc(a==null?'-':a)+'</b></td>';
+    }},
+    {key:'ช่วงอายุ',label:'ช่วงอายุ',align:'center',
+     fill:function(r){ return bandFill(r['ช่วงอายุ']); },
+     fontColor:function(r){ return bandInk(r['ช่วงอายุ']); },
+     html:function(r){
+       var b=r['ช่วงอายุ']||'-';
+       return '<td class="mid" data-k="ช่วงอายุ" data-v="'+esc(b)+'">'+
+         '<span class="badge" style="background:'+bandColor(b)+'22;color:'+bandColor(b)+'">'+esc(b)+'</span></td>';
+    }}
+  ]);
+}
+
 /* ลำดับที่ต้องการให้แสดงในกราฟสัดส่วนประเภทรถ (ใหญ่ก่อน แล้วค่อยเล็ก) */
 var TYPE_ORDER=['รถจดทะเบียน','รถเสริม','รถสำรอง','รถนอก Fleet','บัญชี1','บัญชี2'];
 function typeRank(k){
@@ -1238,6 +1359,7 @@ function render(){
   else if(STATE.tab==='training') renderTraining(rows);
   else if(STATE.tab==='gps') renderGPS(rows);
   else if(STATE.tab==='dp') renderDP(rows);
+  else if(STATE.tab==='age') renderAge(rows);
   else renderReg(rows);
   renderTabbar();
 }
@@ -1275,7 +1397,7 @@ var THEME_HEX={sda:'FF2563EB',training:'FF7C3AED',gps:'FF0D9488',reg:'FFD97706'}
 var TEXT_COLS = ['เบอร์รถ','รหัส จบส.','จบส.','vendor','เลข vendor','เลข vender',
                  'ทะเบียนรถ','รหัส รง.','รหัสโรงงาน','fleet_type_no',
                  'dp_no','เลขที่ dp','driver_no','รหัสคนขับ','site_no','รหัสหน่วยงาน',
-                 'truck_no','plant_no','spd2_no','ระยะขนส่ง'];
+                 'truck_no','plant_no','spd2_no','ระยะขนส่ง','no','ลำดับ'];
 function isTextCol(c){
   var a=normKey(c.label), b=normKey(c.key);
   for(var i=0;i<TEXT_COLS.length;i++){
@@ -1461,7 +1583,7 @@ function startSession(u){
 function afterData(){
   $('srcMeta').textContent = DATA.source+' · SDA '+nf(DATA.SDA.length)+' · อบรม '+nf(DATA.Traning.length)+
     ' · GPS '+nf(DATA.GPS.length)+' · ทะเบียน '+nf(DATA.registration.length)+
-    ' · ดีพี '+nf(DATA.dp.length)+
+    ' · ดีพี '+nf(DATA.dp.length)+' · อายุ จบส. '+nf(DATA.age.length)+
     ' · อัปเดต '+(DATA.loadedAt?DATA.loadedAt.toLocaleString('th-TH'):'-');
   STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null;
   STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
