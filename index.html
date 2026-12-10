@@ -587,8 +587,8 @@ var AGE_BANDS=[
   {label:'30-39 ปี',      lo:30, hi:39, color:'#22c55e', fill:'FFDCFCE7', ink:'FF166534'},
   {label:'40-49 ปี',      lo:40, hi:49, color:'#84cc16', fill:'FFECFCCB', ink:'FF4D7C0F'},
   {label:'50-54 ปี',      lo:50, hi:54, color:'#eab308', fill:'FFFEF9C3', ink:'FF854D0E'},
-  {label:'55-59 ปี',      lo:55, hi:59, color:'#f97316', fill:'FFFFEDD5', ink:'FF9A3412'},
-  {label:'60 ปีขึ้นไป',   lo:60, hi:999,color:'#dc2626', fill:'FFFEE2E2', ink:'FF991B1B'}
+  {label:'55-61 ปี',      lo:55, hi:61, color:'#f97316', fill:'FFFFEDD5', ink:'FF9A3412'},
+  {label:'62 ปีขึ้นไป',   lo:62, hi:999,color:'#7f1d1d', fill:'FFFCD9D9', ink:'FF7F1D1D'}
 ];
 function ageBand(a){
   if(a==null||isNaN(a)) return '(ไม่ระบุ)';
@@ -1209,11 +1209,12 @@ function renderDP(rows){
 
 /* ---------- แท็บ อายุ จบส. ---------- */
 function renderAge(rows){
-  var ages=[], band={}, senior=0, young=0;
+  var ages=[], band={}, senior=0, senior62=0, young=0;
   rows.forEach(function(r){
     if(r.__age!=null&&!isNaN(r.__age)){
       ages.push(r.__age);
       if(r.__age>=60) senior++;
+      if(r.__age>=62) senior62++;
       if(r.__age<30)  young++;
     }
     var b=r['ช่วงอายุ']||'(ไม่ระบุ)';
@@ -1230,7 +1231,8 @@ function renderAge(rows){
     kpi('k-sky','จำนวน จบส.',nf(rows.length),'คน') +
     kpi('k-blue','อายุเฉลี่ย',avg==null?'-':(Math.round(avg*10)/10)+' ปี',(mn!=null?('ต่ำสุด '+mn+' · สูงสุด '+mx+' ปี'):'')) +
     kpi('k-slate','อายุมัธยฐาน',med==null?'-':med+' ปี','ครึ่งหนึ่งอายุต่ำกว่านี้') +
-    kpi('k-red','อายุ 60 ปีขึ้นไป',nf(senior),rows.length?pct(senior/rows.length)+' ของทั้งหมด':'') +
+    kpi('k-amber','อายุ 60 ปีขึ้นไป',nf(senior),rows.length?pct(senior/rows.length)+' ของทั้งหมด':'') +
+    kpi('k-red','อายุ 62 ปีขึ้นไป',nf(senior62),rows.length?pct(senior62/rows.length)+' ของทั้งหมด':'') +
     kpi('k-green','อายุต่ำกว่า 30 ปี',nf(young),rows.length?pct(young/rows.length)+' ของทั้งหมด':'');
 
   var order=AGE_BANDS.map(function(b){ return b.label; }).concat(['(ไม่ระบุ)']);
