@@ -126,6 +126,8 @@ thead th{position:sticky;top:0;z-index:2;background:#f8fafc;border-bottom:1.5px 
   padding:9px 10px;text-align:left;font-weight:600;color:#334155;white-space:nowrap;cursor:pointer;user-select:none}
 thead th.day{padding:8px 4px;text-align:center;min-width:26px;cursor:default;color:var(--muted);font-weight:500}
 thead th .arrow{opacity:.45;font-size:10px;margin-left:3px}
+thead th.th-center{text-align:center}
+thead th.th-right{text-align:right}
 tbody td{padding:8px 10px;border-bottom:1px solid #f1f5f9;vertical-align:middle;max-width:220px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 tbody tr:nth-child(even){background:#fbfcfe}
@@ -860,6 +862,10 @@ function sortRows(rows,cols){
     return String(txt(va)).localeCompare(String(txt(vb)),'th')*d;
   });
 }
+/* ตำแหน่งจัดวางของคอลัมน์ ใช้ทั้งหัวตาราง ตัวตาราง และไฟล์ Excel ให้ตรงกัน */
+function colAlign(c){
+  return c.align || ((c.cls==='num')?'right':(((c.cls==='mid')||(c.cls==='day'))?'center':'left'));
+}
 var LAST={rows:[],cols:[]};
 function drawTable(rows,cols,extraHead){
   var wrap=$('tablewrap');
@@ -874,8 +880,9 @@ function drawTable(rows,cols,extraHead){
   var h='<table><thead><tr>';
   cols.forEach(function(c){
     if(c.sortable===false){ h+='<th class="day">'+esc(c.label)+'</th>'; return; }
-    var on=STATE.sort===c.key;
-    h+='<th data-sort="'+esc(c.key)+'">'+esc(c.label)+'<span class="arrow">'+(on?(STATE.dir>0?'▲':'▼'):'↕')+'</span></th>';
+    var on=STATE.sort===c.key, al=colAlign(c);
+    h+='<th data-sort="'+esc(c.key)+'"'+(al!=='left'?' class="th-'+al+'"':'')+'>'+
+       esc(c.label)+'<span class="arrow">'+(on?(STATE.dir>0?'▲':'▼'):'↕')+'</span></th>';
   });
   h+=(extraHead||'')+'</tr></thead><tbody>';
   slice.forEach(function(r){
@@ -968,7 +975,7 @@ function renderSDA(rows){
       {key:'cars',label:'จำนวนรถ',cls:'num'},
       {key:'work',label:'วันทำงาน',cls:'num',val:function(r){return Math.round(r.work);}},
       {key:'use',label:'ใช้ SDA (วัน)',cls:'num',val:function(r){return Math.round(r.use*100)/100;}},
-      {key:'pct',label:'% ใช้ SDA',numType:'percent',width:12,
+      {key:'pct',label:'% ใช้ SDA',cls:'num',numType:'percent',width:12,
      text:function(r){ return r.pct==null?'':r.pct; },
      fontColor:function(r){ var p=r.pct; return p==null?null:(p>=0.9?'FF059669':(p>=0.8?'FFD97706':'FFDC2626')); },
      html:function(r){
@@ -1003,7 +1010,7 @@ function renderSDA(rows){
     })(d);
   }
   cols.push({key:'__work',label:'วันทำงาน',cls:'num'});
-  cols.push({key:'__pct',label:'% ใช้ SDA',numType:'percent',width:11,
+  cols.push({key:'__pct',label:'% ใช้ SDA',cls:'num',numType:'percent',width:11,
     text:function(r){ return r.__pct==null?'':r.__pct; },
     fontColor:function(r){ var p=r.__pct; return p==null?null:(p>=0.9?'FF059669':(p>=0.8?'FFD97706':'FFDC2626')); },
     html:function(r){
@@ -1256,12 +1263,12 @@ function renderAge(rows){
        var s=r.__status;
        return '<td class="mid" data-k="สถานะ" data-v="'+esc(s)+'"><span class="badge '+(/^A/i.test(s)?'b-ok':'b-mute')+'">'+esc(s||'-')+'</span></td>';
     }},
-    {key:'__age',label:'อายุ (ปี)',cls:'num',width:10,numType:'number',
+    {key:'__age',label:'อายุ (ปี)',align:'center',width:10,numType:'number',
      text:function(r){ return r.__age; },
      fontColor:function(r){ return bandInk(r['ช่วงอายุ']); },
      html:function(r){
        var a=r.__age, c=(a==null)?'#94a3b8':bandColor(ageBand(a));
-       return '<td class="num" data-k="อายุ (ปี)" data-v="'+esc(a==null?'-':a)+'"><b style="color:'+c+'">'+esc(a==null?'-':a)+'</b></td>';
+       return '<td class="mid" data-k="อายุ (ปี)" data-v="'+esc(a==null?'-':a)+'"><b style="color:'+c+'">'+esc(a==null?'-':a)+'</b></td>';
     }},
     {key:'ช่วงอายุ',label:'ช่วงอายุ',align:'center',
      fill:function(r){ return bandFill(r['ช่วงอายุ']); },
@@ -1506,8 +1513,7 @@ function exportExcel(){
           if(fill) cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:fill}};
           var fc=c.fontColor? c.fontColor(r) : null;
           cell.font={name:FONT,size:10,color:{argb:fc||'FF1E293B'},bold:!!fc};
-          var align = c.align || ((c.cls==='num')?'right':((c.cls==='mid'||c.cls==='day')?'center':'left'));
-          cell.alignment={vertical:'middle',horizontal:align};
+          cell.alignment={vertical:'middle',horizontal:colAlign(c)};
           cell.border=border;
           if(isTextCol(c)) cell.numFmt='@';
           else if(c.numType==='percent') cell.numFmt='0.0%';
