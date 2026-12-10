@@ -533,18 +533,42 @@ function trainingInfo(row){
   if(/ไม่ผ่าน/.test(res)) return {cat:'fail',label:'ไม่ผ่าน',deadline:'',dateText:dText};
   return {cat:'pass',label:'ผ่าน',deadline:'',dateText:dText};
 }
+/* สัปดาห์นับต่อเนื่องทั้งปี เดือนละ 4 สัปดาห์
+ * ในแต่ละเดือน: 1-7, 8-14, 15-21, 22 ถึงสิ้นเดือน
+ * ม.ค. = Week 1-4, ก.พ. = Week 5-8, ... ธ.ค. = Week 45-48 */
+function weekInMonth(day){ return day<=7?1:(day<=14?2:(day<=21?3:4)); }
+function weekInfo(d){
+  var y=d.getFullYear(), m=d.getMonth(), w=weekInMonth(d.getDate());
+  var no=m*4+w;
+  var from=[1,8,15,22][w-1];
+  var to  = w<4? [7,14,21][w-1] : new Date(y,m+1,0).getDate();
+  return {
+    no:no,
+    label:'Week '+no+' ('+from+'-'+to+' '+MONTHS_TH[m]+' '+y+')',
+    from:y+'-'+d2(m+1)+'-'+d2(from),
+    to:  y+'-'+d2(m+1)+'-'+d2(to)
+  };
+}
+/* ตารางค้นช่วงวันที่ของแต่ละสัปดาห์ ใช้ตอนผู้ใช้เลือก Week แล้วบังคับวันที่ตาม */
+var WEEK_RANGE={};
+function weekNo(label){ var m=String(label||'').match(/Week\s*(\d+)/); return m? parseInt(m[1],10) : -1; }
 /* แปลง dp_date ของชีตดีพีรถนอก Fleet ให้ใช้กรองตามปี/เดือน และเรียงตามวันที่ได้ */
 function prepareDP(){
+  WEEK_RANGE={};
   DATA.dp.forEach(function(r){
     var raw=pick(r,['dp_date','วันที่']);
     var d = isDate(raw)? raw : (/^\d{4}-\d{1,2}-\d{1,2}/.test(txt(raw))? new Date(txt(raw).slice(0,10)) : null);
     if(d){
-      r['ปี']     = String(d.getFullYear());
-      r['เดือน']  = MONTHS[d.getMonth()];
-      r.__dpDate  = txt(d);
-      r.__dpSort  = d.getTime();
+      r['ปี']       = String(d.getFullYear());
+      r['เดือน']    = MONTHS[d.getMonth()];
+      var wi=weekInfo(d);
+      r['สัปดาห์']  = wi.label;
+      WEEK_RANGE[wi.label]={from:wi.from,to:wi.to};
+      r.__dpDate    = txt(d);
+      r.__dpSort    = d.getTime();
+      r.__dpISO     = d.getFullYear()+'-'+d2(d.getMonth()+1)+'-'+d2(d.getDate());
     } else {
-      r['ปี']=''; r['เดือน']=''; r.__dpDate=txt(raw); r.__dpSort=0;
+      r['ปี']=''; r['เดือน']=''; r['สัปดาห์']=''; r.__dpDate=txt(raw); r.__dpSort=0; r.__dpISO='';
     }
     r.__qty = num(pick(r,['จำนวน (คิว)','จำนวน(คิว)','จำนวน']))||0;
     r.__fee = num(pick(r,['ค่าขนส่ง (บาท/เที่ยว)','ค่าขนส่ง(บาท/เที่ยว)','ค่าขนส่ง']))||0;
@@ -622,13 +646,13 @@ var TABS={
         filters:['กิจการ','ภาค','แผนก','โรงงาน','ผู้รับเหมา','ขนาดรถ','ประเภทรถ','Status'],
         search:['เบอร์รถ','ทะเบียนรถ','ผู้รับเหมา','โรงงาน','ยี่ห้อรถ'],
         period:['Year','Month'] },
-  dp:{  label:'ดีพีรถนอก Fleet', sheet:'dp', accent:'--dp',
-        filters:['division_name','dept_name','sect_name','plant_name','ผู้รับเหมา','truck_no','driver_name'],
+  dp:{  label:'ดีพีรถนอก Fleet', sheet:'dp', accent:'--dp', dateRange:true,
+        filters:['สัปดาห์','division_name','dept_name','sect_name','plant_name','ผู้รับเหมา','truck_no','driver_name'],
         search:['dp_no','truck_no','driver_no','driver_name','site_no','site_name','plant_name','ผู้รับเหมา'],
         period:['ปี','เดือน'] }
 };
 var STATE={ tab:'sda', f:{}, q:'', page:1, size:100, sort:null, dir:1,
-            sub:'all', sub2:'all', sub3:'all', view:'row' };
+            sub:'all', sub2:'all', sub3:'all', view:'row', d1:'', d2:'' };
 
 /* ---------- ตัวกรอง ---------- */
 function baseRows(){ return scoped(DATA[TABS[STATE.tab].sheet]||[]); }
@@ -639,6 +663,12 @@ function applyFilters(rows,skipKey){
       var k=keys[i]; if(k===skipKey) continue;
       var v=STATE.f[k]; if(!v) continue;
       if(txt(r[k])!==v) return false;
+    }
+    if(cfg.dateRange && (STATE.d1||STATE.d2) && !(skipKey&&isWeekKey(skipKey))){
+      var iso=r.__dpISO||'';
+      if(!iso) return false;
+      if(STATE.d1 && iso<STATE.d1) return false;
+      if(STATE.d2 && iso>STATE.d2) return false;
     }
     if(STATE.q){
       var q=STATE.q.toLowerCase(), hit=false;
@@ -663,10 +693,14 @@ function monthIndex(v){
   return -1;
 }
 function isMonthKey(key){ return key==='เดือน'||key==='Month'; }
+function isWeekKey(key){ return key==='สัปดาห์'; }
 function optionsFor(key){
   var rows=applyFilters(baseRows(),key), set={};
   rows.forEach(function(r){ var v=txt(r[key]); if(v) set[v]=1; });
   var list=Object.keys(set);
+  if(isWeekKey(key)){
+    return list.sort(function(a,b){ return weekNo(a)-weekNo(b); });   // Week 5 มาก่อน Week 45
+  }
   if(isMonthKey(key)){
     return list.sort(function(a,b){
       var ia=monthIndex(a), ib=monthIndex(b);
@@ -682,6 +716,22 @@ function optionsFor(key){
     return a.localeCompare(b,'th');
   });
 }
+/* เลือก Week -> เติมวันที่เริ่ม/สิ้นสุดตามสัปดาห์นั้นให้อัตโนมัติ, เลือก “ทั้งหมด” -> ล้างให้เลือกเอง */
+function applyWeekRange(label){
+  var rg = label? WEEK_RANGE[label] : null;
+  if(rg){ STATE.d1=rg.from; STATE.d2=rg.to; }
+  else  { STATE.d1=''; STATE.d2=''; }
+}
+/* ขอบเขตวันที่ของข้อมูลที่ผู้ใช้เห็น — ใช้จำกัดช่วงที่เลือกได้ในปฏิทิน */
+function dateBounds(){
+  var lo='', hi='';
+  baseRows().forEach(function(r){
+    var v=r.__dpISO; if(!v) return;
+    if(!lo||v<lo) lo=v;
+    if(!hi||v>hi) hi=v;
+  });
+  return (lo?' min="'+lo+'"':'')+(hi?' max="'+hi+'"':'');
+}
 /* ชื่อคอลัมน์ภาษาอังกฤษในชีตดีพี -> ป้ายภาษาไทยบนหน้าจอ */
 var FIELD_LABEL={ division_name:'กิจการ', dept_name:'ภาค', sect_name:'แผนก',
   plant_no:'รหัสโรงงาน', plant_name:'โรงงาน', dp_date:'วันที่', dp_no:'เลขที่ DP',
@@ -690,19 +740,44 @@ var FIELD_LABEL={ division_name:'กิจการ', dept_name:'ภาค', sec
 function fieldLabel(k){ return FIELD_LABEL[k]||k; }
 function renderFilters(){
   var cfg=TABS[STATE.tab], host=$('filters'), html='';
+  if(STATE.f['สัปดาห์'] && optionsFor('สัปดาห์').indexOf(STATE.f['สัปดาห์'])<0){
+    STATE.f['สัปดาห์']=''; applyWeekRange('');
+  }
   (cfg.period||[]).concat(cfg.filters).forEach(function(k){
     var opts=optionsFor(k), cur=STATE.f[k]||'';
     html+='<div class="f"><label>'+esc(fieldLabel(k))+'</label><select data-k="'+esc(k)+'"><option value="">ทั้งหมด</option>'+
       opts.map(function(o){ return '<option value="'+esc(o)+'"'+(o===cur?' selected':'')+'>'+esc(o)+'</option>'; }).join('')+
       '</select></div>';
   });
+  if(cfg.dateRange){
+    var rg=dateBounds(), lockWeek=!!STATE.f['สัปดาห์'], lock=lockWeek?' disabled':'';
+    var hint=lockWeek? '<div class="f" style="grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:-4px">'+
+      'วันที่ถูกกำหนดตาม '+esc(STATE.f['สัปดาห์'])+' — เลือกสัปดาห์เป็น “ทั้งหมด” ถ้าต้องการกำหนดช่วงวันที่เอง</div>' : '';
+    html+='<div class="f"><label>วันที่ดีพี เริ่มต้น</label><input id="dFrom" type="date" value="'+esc(STATE.d1)+'"'+rg+lock+'></div>';
+    html+='<div class="f"><label>วันที่ดีพี สิ้นสุด</label><input id="dTo" type="date" value="'+esc(STATE.d2)+'"'+rg+lock+'></div>';
+    html+=hint;
+  }
   html+='<div class="f"><label>ค้นหา</label><input id="qbox" type="search" placeholder="เบอร์รถ / ชื่อ / ทะเบียน" value="'+esc(STATE.q)+'"></div>';
   host.innerHTML=html;
   host.querySelectorAll('select').forEach(function(s){
     s.addEventListener('change',function(){
-      var k=s.getAttribute('data-k'); STATE.f[k]=s.value; STATE.page=1; render();
+      var k=s.getAttribute('data-k'); STATE.f[k]=s.value;
+      if(isWeekKey(k)) applyWeekRange(s.value);   // เลือก Week = บังคับวันที่ตามสัปดาห์นั้น
+      STATE.page=1; render();
     });
   });
+  if(cfg.dateRange && !STATE.f['สัปดาห์']){
+    $('dFrom').addEventListener('change',function(){
+      STATE.d1=this.value;
+      if(STATE.d2 && STATE.d1 && STATE.d1>STATE.d2) STATE.d2=STATE.d1;   // กันเลือกสลับหัวท้าย
+      STATE.page=1; render();
+    });
+    $('dTo').addEventListener('change',function(){
+      STATE.d2=this.value;
+      if(STATE.d1 && STATE.d2 && STATE.d2<STATE.d1) STATE.d1=STATE.d2;
+      STATE.page=1; render();
+    });
+  }
   var q=$('qbox'), tmr=null;
   q.addEventListener('input',function(){ clearTimeout(tmr); tmr=setTimeout(function(){ STATE.q=q.value.trim(); STATE.page=1; render(); },250); });
 }
@@ -1187,7 +1262,7 @@ function renderTabbar(){
   $('tabbar').querySelectorAll('button').forEach(function(b){
     b.addEventListener('click',function(){
       STATE.tab=b.getAttribute('data-tab');
-      STATE.f={}; STATE.q=''; STATE.page=1; STATE.sort=null; STATE.dir=1;
+      STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null; STATE.dir=1;
       STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
       defaultPeriod(); render();
     });
@@ -1227,9 +1302,14 @@ function numFormatFor(v){
   var dec=dot<0?0:Math.min(s.length-dot-1,3);
   return '#,##0.'+new Array(dec+1).join('0');
 }
+function thaiDate(iso){
+  var p=String(iso||'').split('-');
+  return p.length===3? (p[2]+'/'+p[1]+'/'+p[0]) : String(iso||'');
+}
 function filterSummary(){
   var cfg=TABS[STATE.tab], parts=[];
   (cfg.period||[]).concat(cfg.filters).forEach(function(k){ if(STATE.f[k]) parts.push(fieldLabel(k)+': '+STATE.f[k]); });
+  if(STATE.d1||STATE.d2) parts.push('วันที่ดีพี: '+(STATE.d1?thaiDate(STATE.d1):'เริ่มแรก')+' ถึง '+(STATE.d2?thaiDate(STATE.d2):'ล่าสุด'));
   if(STATE.q) parts.push('ค้นหา: '+STATE.q);
   if(STATE.tab==='training'&&STATE.sub!=='all'){
     var m={pass:'ผ่าน',fail:'ไม่ผ่าน',pending:'ยังไม่อบรม',nojbs:'ไม่มี จบส.'};
@@ -1338,7 +1418,7 @@ function exportExcel(){
 }
 $('xlsxBtn').addEventListener('click',exportExcel);
 $('clearBtn').addEventListener('click',function(){
-  STATE.f={}; STATE.q=''; STATE.page=1; STATE.sort=null; defaultPeriod(); render();
+  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null; defaultPeriod(); render();
 });
 $('cellpop').addEventListener('click',function(){ this.style.display='none'; });
 $('reloadBtn').addEventListener('click',function(){
@@ -1383,7 +1463,7 @@ function afterData(){
     ' · GPS '+nf(DATA.GPS.length)+' · ทะเบียน '+nf(DATA.registration.length)+
     ' · ดีพี '+nf(DATA.dp.length)+
     ' · อัปเดต '+(DATA.loadedAt?DATA.loadedAt.toLocaleString('th-TH'):'-');
-  STATE.f={}; STATE.q=''; STATE.page=1; STATE.sort=null;
+  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null;
   STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
   defaultPeriod();
   render();
