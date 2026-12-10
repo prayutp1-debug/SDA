@@ -602,6 +602,10 @@ function bandFill(label){  var b=bandOf(label); return b? b.fill  : null; }
 function bandInk(label){   var b=bandOf(label); return b? b.ink   : null; }
 function prepareAge(){
   DATA.age.forEach(function(r){
+    if(!txt(r['ผู้รับเหมา'])){
+      var v=txt(pick(r,['ผรม.','ผรม']));          // เผื่อไฟล์รุ่นเก่าที่ยังใช้หัวคอลัมน์ ผรม.
+      if(v) r['ผู้รับเหมา']=v;
+    }
     r.__age  = num(pick(r,['อายุ จบส. (ปี)','อายุ จบส.(ปี)','อายุ จบส.','อายุ']));
     r['ช่วงอายุ'] = ageBand(r.__age);
     var fn=txt(pick(r,['ชื่อ'])), ln=txt(pick(r,['สกุล','นามสกุล']));
@@ -687,8 +691,8 @@ var TABS={
         search:['dp_no','truck_no','driver_no','driver_name','site_no','site_name','plant_name','ผู้รับเหมา'],
         period:['ปี','เดือน'] },
   age:{ label:'อายุ จบส.', sheet:'age', accent:'--age',
-        filters:['กิจการ','โรงงาน','ผรม.','ช่วงอายุ'],
-        search:['รหัส จบส.','ชื่อ','สกุล','เบอร์รถ','ผรม.','โรงงาน'] }
+        filters:['กิจการ','โรงงาน','ผู้รับเหมา','ช่วงอายุ'],
+        search:['รหัส จบส.','ชื่อ','สกุล','เบอร์รถ','ผู้รับเหมา','โรงงาน'] }
 };
 var STATE={ tab:'sda', f:{}, q:'', page:1, size:100, sort:null, dir:1,
             sub:'all', sub2:'all', sub3:'all', view:'row', d1:'', d2:'' };
@@ -783,7 +787,7 @@ function dateBounds(){
 var FIELD_LABEL={ division_name:'กิจการ', dept_name:'ภาค', sect_name:'แผนก',
   plant_no:'รหัสโรงงาน', plant_name:'โรงงาน', dp_date:'วันที่', dp_no:'เลขที่ DP',
   driver_no:'รหัสคนขับ', driver_name:'ชื่อคนขับ', spd2_no:'ระยะขนส่ง', site_no:'รหัสหน่วยงาน',
-  site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ', 'ผรม.':'ผู้รับเหมา' };
+  site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ' };
 function fieldLabel(k){ return FIELD_LABEL[k]||k; }
 function renderFilters(){
   var cfg=TABS[STATE.tab], host=$('filters'), html='';
@@ -1240,7 +1244,7 @@ function renderAge(rows){
   drawTable(rows,[
     {key:'กิจการ',label:'กิจการ'},
     {key:'โรงงาน',label:'โรงงาน'},
-    {key:'ผรม.',label:'ผู้รับเหมา'},
+    {key:'ผู้รับเหมา',label:'ผู้รับเหมา'},
     {key:'เบอร์รถ',label:'เบอร์รถ',cls:'mid'},
     {key:'รหัส จบส.',label:'รหัส จบส.',cls:'mid'},
     {key:'__name',label:'ชื่อ-นามสกุล'},
