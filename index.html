@@ -362,6 +362,7 @@ function d2(n){ return (n<10?'0':'')+n; }
 function num(v){ var n=parseFloat(String(v==null?'':v).replace(/,/g,'')); return isNaN(n)?null:n; }
 function pct(n){ return (Math.round(n*1000)/10).toFixed(1)+'%'; }
 function nf(n){ return (n==null||isNaN(n))?'-':n.toLocaleString('en-US',{maximumFractionDigits:2}); }
+function nf2(n){ return (n==null||isNaN(n))?'-':Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function normKey(s){ return String(s==null?'':s).replace(/\s+/g,'').replace(/[.\-–—_]/g,'').toLowerCase(); }
 function normUser(s){ return String(s==null?'':s).trim().replace(/[,\s]/g,'').toLowerCase(); }
 function show(el,on){ el.style.display = on?'':'none'; }
@@ -691,8 +692,8 @@ function prepareProd(){
   DATA.prod.forEach(function(r){
     r['ขนาดรถ'] = drumClass(pick(r,['ขนาดโม่','ขนาดรถ']));
     r.__t = num(pick(r,['จำนวน (เที่ยว)','จำนวน(เที่ยว)','เที่ยว']))||0;
-    r.__q = num(pick(r,['จำนวน (คิว)','จำนวน(คิว)','คิว']))||0;
-    r.__b = num(pick(r,['ค่าขนส่ง (บาท)','ค่าขนส่ง(บาท)','ค่าขนส่ง']))||0;
+    r.__q = Math.round((num(pick(r,['จำนวน (คิว)','จำนวน(คิว)','คิว']))||0)*100)/100;
+    r.__b = Math.round((num(pick(r,['ค่าขนส่ง (บาท)','ค่าขนส่ง(บาท)','ค่าขนส่ง']))||0)*100)/100;
   });
 }
 function prepare(){
@@ -1505,10 +1506,18 @@ function renderProd(rows){
       {key:'โรงงาน',label:'โรงงาน'},
       {key:'ผู้รับเหมา',label:'ผู้รับเหมา'},
       {key:'truck_no',label:'เบอร์รถ',cls:'mid'},
-      {key:'ขนาดโม่',label:'ขนาดโม่',cls:'num',width:10},
-      {key:'__t',label:'จำนวน (เที่ยว)',cls:'num',width:13,numType:'number',text:function(r){ return r.__t; }},
-      {key:'__q',label:'จำนวน (คิว)',cls:'num',width:12,numType:'number',text:function(r){ return r.__q; }},
-      {key:'__b',label:'ค่าขนส่ง (บาท)',cls:'num',width:14,numType:'number',text:function(r){ return r.__b; }}
+      {key:'ขนาดโม่',label:'ขนาดโม่',align:'center',width:10,numType:'number',
+       text:function(r){ return num(r['ขนาดโม่']); },
+       html:function(r){ var v=txt(r['ขนาดโม่']); return '<td class="mid" data-k="ขนาดโม่" data-v="'+esc(v)+'">'+esc(v)+'</td>'; }},
+      {key:'__t',label:'จำนวน (เที่ยว)',align:'center',width:13,numType:'number',numFmt:'#,##0',
+       text:function(r){ return r.__t; },
+       html:function(r){ return '<td class="mid" data-k="จำนวน (เที่ยว)" data-v="'+esc(nf(r.__t))+'">'+nf(r.__t)+'</td>'; }},
+      {key:'__q',label:'จำนวน (คิว)',cls:'num',width:13,numType:'number',numFmt:'#,##0.00',
+       text:function(r){ return r.__q; },
+       html:function(r){ return '<td class="num" data-k="จำนวน (คิว)" data-v="'+esc(nf2(r.__q))+'">'+nf2(r.__q)+'</td>'; }},
+      {key:'__b',label:'ค่าขนส่ง (บาท)',cls:'num',width:15,numType:'number',numFmt:'#,##0.00',
+       text:function(r){ return r.__b; },
+       html:function(r){ return '<td class="num" data-k="ค่าขนส่ง (บาท)" data-v="'+esc(nf2(r.__b))+'">'+nf2(r.__b)+'</td>'; }}
     ]);
     return;
   }
@@ -1523,7 +1532,7 @@ function renderProd(rows){
 
   var cols=[{key:'name',label:st.g,width:26}];
   months.forEach(function(mo){
-    cols.push({key:mo,label:mo,cls:'num',width:11,numType:'number',
+    cols.push({key:mo,label:mo,cls:'num',width:11,numType:'number',numFmt:(M.dec?'#,##0.0':'#,##0'),
       val:function(r){ return r.mo[mo]? r.mo[mo][mk] : 0; },
       text:function(r){ return roundMeasure(r.mo[mo]? r.mo[mo][mk] : 0, st.m); },
       html:function(r){
@@ -1535,7 +1544,7 @@ function renderProd(rows){
           fmtMeasure(v,st.m)+'</td>';
       }});
   });
-  cols.push({key:'__rowTotal',label:'รวม',cls:'num',width:14,numType:'number',
+  cols.push({key:'__rowTotal',label:'รวม',cls:'num',width:14,numType:'number',numFmt:(M.dec?'#,##0.0':'#,##0'),
     val:function(r){ return r[mk]; },
     text:function(r){ return roundMeasure(r[mk], st.m); },
     html:function(r){
@@ -1855,6 +1864,7 @@ function exportExcel(){
   if(!window.ExcelJS){ alert('โหลดไลบรารีสร้างไฟล์ Excel ไม่สำเร็จ — ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่'); return; }
   var cols=LAST.cols, rows=LAST.rows;
   if(!rows.length){ alert('ไม่มีข้อมูลให้ดาวน์โหลด'); return; }
+  if(rows.length>30000 && !confirm('ข้อมูลมี '+nf(rows.length)+' แถว การสร้างไฟล์อาจใช้เวลาสักครู่\n\nแนะนำให้กรองข้อมูลก่อนดาวน์โหลด — ต้องการดาวน์โหลดทั้งหมดหรือไม่?')) return;
   loader(true,'กำลังสร้างไฟล์ Excel ('+nf(rows.length)+' แถว)…');
 
   setTimeout(function(){
@@ -1915,6 +1925,7 @@ function exportExcel(){
           cell.border=border;
           if(isTextCol(c)) cell.numFmt='@';
           else if(c.numType==='percent') cell.numFmt='0.0%';
+          else if(c.numFmt && typeof cell.value==='number') cell.numFmt=c.numFmt;
           else if(typeof cell.value==='number') cell.numFmt=numFormatFor(cell.value);
         });
         row.height=18;
@@ -1930,6 +1941,7 @@ function exportExcel(){
           cell.alignment={vertical:'middle',horizontal:colAlign(cols[ci])};
           cell.border=border;
           if(cols[ci].numType==='percent') cell.numFmt='0.0%';
+          else if(cols[ci].numFmt && typeof v==='number') cell.numFmt=cols[ci].numFmt;
           else if(typeof v==='number') cell.numFmt=numFormatFor(v);
         });
         frow.height=18;
