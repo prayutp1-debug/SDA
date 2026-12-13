@@ -499,14 +499,23 @@ function sheetRows(wb,name){
 }
 /* ชีตยอดผลิตมีหลายหมื่นแถว จึงไม่อ่านตั้งแต่เปิดหน้าเว็บ
  * เก็บไฟล์ไว้ในหน่วยความจำ แล้วค่อยอ่านตอนผู้ใช้กดเข้าแท็บยอดผลิตครั้งแรก */
-var PROD_LOADED=false, PROD_BUF=null;
-var EAGER_SHEETS=['SDA','Traning','GPS','registration'];
+var PROD_LOADED=false, PROD_BUF=null, PROD_NAME='', ALL_SHEETS=[];
+/* หาชื่อชีตจริงในไฟล์แบบไม่สนช่องว่าง/จุด เผื่อชื่อชีตต่างจากที่ตั้งไว้เล็กน้อย */
+function realSheetName(want){
+  for(var i=0;i<ALL_SHEETS.length;i++){
+    if(normKey(ALL_SHEETS[i])===normKey(want)) return ALL_SHEETS[i];
+  }
+  return '';
+}
 function parseWorkbook(buf,srcName){
   PROD_BUF = buf;
   PROD_LOADED = false;
   DATA.prod = [];
-  var wb=XLSX.read(buf,{type:'array',cellDates:true,
-    sheets:EAGER_SHEETS.concat([DP_SHEET,AGE_SHEET])});
+  ALL_SHEETS = (XLSX.read(buf,{type:'array',bookSheets:true}).SheetNames)||[];
+  PROD_NAME  = realSheetName(PROD_SHEET);
+  var want=[];                                  // อ่านทุกชีตยกเว้นยอดผลิต
+  ALL_SHEETS.forEach(function(n){ if(n!==PROD_NAME) want.push(n); });
+  var wb=XLSX.read(buf,{type:'array',cellDates:true,sheets:want});
   DATA.SDA          = sheetRows(wb,'SDA');
   DATA.Traning      = sheetRows(wb,'Traning');
   DATA.GPS          = sheetRows(wb,'GPS');
@@ -521,11 +530,14 @@ function loadProdSheet(){
   return new Promise(function(resolve,reject){
     if(PROD_LOADED) return resolve(true);
     if(!PROD_BUF) return reject(new Error('ยังไม่ได้โหลดไฟล์ Excel'));
+    if(!PROD_NAME) return reject(new Error('ไม่พบชีต "'+PROD_SHEET+'" ในไฟล์ '+EXCEL_FILE+
+      '\n\nชีตที่มีในไฟล์: '+ALL_SHEETS.join(', ')+
+      '\n\nกรุณาอัปโหลดไฟล์ Excel เวอร์ชันล่าสุดขึ้น GitHub ทับไฟล์เดิม'));
     loader(true,'กำลังโหลดข้อมูลยอดผลิต… (ชีตนี้ใหญ่ ใช้เวลาสักครู่)');
     setTimeout(function(){                       // ให้หน้าจอวาดข้อความรอก่อน
       try{
-        var wb=XLSX.read(PROD_BUF,{type:'array',cellDates:true,sheets:[PROD_SHEET]});
-        DATA.prod=sheetRows(wb,PROD_SHEET);
+        var wb=XLSX.read(PROD_BUF,{type:'array',cellDates:true,sheets:[PROD_NAME]});
+        DATA.prod=sheetRows(wb,PROD_NAME);
         prepareProd();
         PROD_LOADED=true;
         setSrcMeta();
@@ -652,8 +664,15 @@ var PROD_MEASURES={
   'เที่ยว':{label:'ยอดเที่ยว', unit:'เที่ยว',color:'#2563eb', dec:0, key:'__t'},
   'บาท':   {label:'ค่าขนส่ง',  unit:'บาท', color:'#d97706', dec:0, key:'__b'}
 };
+/* ขนาดโม่ <= 4 = รถโม่เล็ก, > 4 = รถโม่ใหญ่ */
+function drumClass(v){
+  var n=num(v);
+  if(n==null||isNaN(n)) return '(ไม่ระบุ)';
+  return n<=4? 'รถโม่เล็ก' : 'รถโม่ใหญ่';
+}
 function prepareProd(){
   DATA.prod.forEach(function(r){
+    r['ขนาดรถ'] = drumClass(pick(r,['ขนาดโม่','ขนาดรถ']));
     r.__t = num(pick(r,['จำนวน (เที่ยว)','จำนวน(เที่ยว)','เที่ยว']))||0;
     r.__q = num(pick(r,['จำนวน (คิว)','จำนวน(คิว)','คิว']))||0;
     r.__b = num(pick(r,['ค่าขนส่ง (บาท)','ค่าขนส่ง(บาท)','ค่าขนส่ง']))||0;
@@ -738,7 +757,8 @@ var TABS={
         search:['dp_no','truck_no','driver_no','driver_name','site_no','site_name','plant_name','ผู้รับเหมา'],
         period:['ปี','เดือน'] },
   prod:{label:'ยอดผลิต', sheet:'prod', accent:'--prod',
-        filters:['กิจการ','ภาค','แผนก','โรงงาน','ผู้รับเหมา','ขนาดโม่'],
+        filters:['กิจการ','ภาค','แผนก','โรงงาน','ผู้รับเหมา','ขนาดรถ','ขนาดโม่'],
+        monthRange:true,
         search:['โรงงาน','แผนก','ผู้รับเหมา','truck_no','รหัสโรงงาน'],
         period:['Year'] },
   age:{ label:'อายุ จบส.', sheet:'age', accent:'--age',
@@ -746,7 +766,7 @@ var TABS={
         search:['รหัส จบส.','ชื่อ','สกุล','เบอร์รถ','ผู้รับเหมา','โรงงาน'] }
 };
 var STATE={ tab:'sda', f:{}, q:'', page:1, size:100, sort:null, dir:1,
-            sub:'all', sub2:'all', sub3:'all', view:'row', d1:'', d2:'' };
+            sub:'all', sub2:'all', sub3:'all', view:'row', d1:'', d2:'', m1:'', m2:'' };
 
 /* ---------- ตัวกรอง ---------- */
 function baseRows(){ return scoped(DATA[TABS[STATE.tab].sheet]||[]); }
@@ -757,6 +777,12 @@ function applyFilters(rows,skipKey){
       var k=keys[i]; if(k===skipKey) continue;
       var v=STATE.f[k]; if(!v) continue;
       if(txt(r[k])!==v) return false;
+    }
+    if(cfg.monthRange && (STATE.m1||STATE.m2)){
+      var mi=monthIndex(r['Month']!==undefined? r['Month'] : r['เดือน']);
+      if(mi<0) return false;
+      if(STATE.m1 && mi<monthIndex(STATE.m1)) return false;
+      if(STATE.m2 && mi>monthIndex(STATE.m2)) return false;
     }
     if(cfg.dateRange && (STATE.d1||STATE.d2) && !(skipKey&&isWeekKey(skipKey))){
       var iso=r.__dpISO||'';
@@ -824,6 +850,15 @@ function applyWeekRange(label){
   if(rg){ STATE.d1=rg.from; STATE.d2=rg.to; }
   else  { STATE.d1=''; STATE.d2=''; }
 }
+/* รายชื่อเดือนที่มีในข้อมูล เรียงตามปฏิทิน */
+function monthOptions(){
+  var set={};
+  baseRows().forEach(function(r){
+    var v=txt(r['Month']!==undefined? r['Month'] : r['เดือน']);
+    if(v) set[v]=1;
+  });
+  return Object.keys(set).sort(function(a,b){ return monthIndex(a)-monthIndex(b); });
+}
 /* ขอบเขตวันที่ของข้อมูลที่ผู้ใช้เห็น — ใช้จำกัดช่วงที่เลือกได้ในปฏิทิน */
 function dateBounds(){
   var lo='', hi='';
@@ -851,6 +886,13 @@ function renderFilters(){
       opts.map(function(o){ return '<option value="'+esc(o)+'"'+(o===cur?' selected':'')+'>'+esc(o)+'</option>'; }).join('')+
       '</select></div>';
   });
+  if(cfg.monthRange){
+    var mo=monthOptions();
+    html+='<div class="f"><label>เดือนเริ่มต้น</label><select id="mFrom"><option value="">เดือนแรกที่มีข้อมูล</option>'+
+      mo.map(function(o){ return '<option value="'+esc(o)+'"'+(o===STATE.m1?' selected':'')+'>'+esc(o)+'</option>'; }).join('')+'</select></div>';
+    html+='<div class="f"><label>เดือนสิ้นสุด</label><select id="mTo"><option value="">เดือนสุดท้ายที่มีข้อมูล</option>'+
+      mo.map(function(o){ return '<option value="'+esc(o)+'"'+(o===STATE.m2?' selected':'')+'>'+esc(o)+'</option>'; }).join('')+'</select></div>';
+  }
   if(cfg.dateRange){
     var rg=dateBounds(), lockWeek=!!STATE.f['สัปดาห์'], lock=lockWeek?' disabled':'';
     var hint=lockWeek? '<div class="f" style="grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:-4px">'+
@@ -868,6 +910,18 @@ function renderFilters(){
       STATE.page=1; render();
     });
   });
+  if(cfg.monthRange){
+    $('mFrom').addEventListener('change',function(){
+      STATE.m1=this.value;
+      if(STATE.m1&&STATE.m2&&monthIndex(STATE.m1)>monthIndex(STATE.m2)) STATE.m2=STATE.m1;
+      STATE.page=1; render();
+    });
+    $('mTo').addEventListener('change',function(){
+      STATE.m2=this.value;
+      if(STATE.m1&&STATE.m2&&monthIndex(STATE.m2)<monthIndex(STATE.m1)) STATE.m1=STATE.m2;
+      STATE.page=1; render();
+    });
+  }
   if(cfg.dateRange && !STATE.f['สัปดาห์']){
     $('dFrom').addEventListener('change',function(){
       STATE.d1=this.value;
@@ -1583,7 +1637,8 @@ function allowUser(list){
 }
 function visibleTabs(){
   return Object.keys(TABS).filter(function(k){
-    if(k==='sda') return allowUser(SDA_TAB_USERS);
+    if(k==='sda')  return allowUser(SDA_TAB_USERS);
+    if(k==='prod') return !!PROD_NAME || PROD_LOADED;   // ไม่มีชีตยอดผลิตในไฟล์ ก็ไม่ต้องขึ้นแท็บ
     return true;
   });
 }
@@ -1610,7 +1665,7 @@ function renderTabbar(){
 }
 function openTab(k){
   STATE.tab=k;
-  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null; STATE.dir=1;
+  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.m1=''; STATE.m2=''; STATE.page=1; STATE.sort=null; STATE.dir=1;
   STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
   defaultPeriod(); render();
 }
@@ -1656,6 +1711,7 @@ function thaiDate(iso){
 function filterSummary(){
   var cfg=TABS[STATE.tab], parts=[];
   (cfg.period||[]).concat(cfg.filters).forEach(function(k){ if(STATE.f[k]) parts.push(fieldLabel(k)+': '+STATE.f[k]); });
+  if(STATE.m1||STATE.m2) parts.push('ช่วงเดือน: '+(STATE.m1||'เดือนแรก')+' ถึง '+(STATE.m2||'เดือนสุดท้าย'));
   if(STATE.d1||STATE.d2) parts.push('วันที่ดีพี: '+(STATE.d1?thaiDate(STATE.d1):'เริ่มแรก')+' ถึง '+(STATE.d2?thaiDate(STATE.d2):'ล่าสุด'));
   if(STATE.q) parts.push('ค้นหา: '+STATE.q);
   if(STATE.tab==='training'&&STATE.sub!=='all'){
@@ -1780,7 +1836,7 @@ function exportExcel(){
 }
 $('xlsxBtn').addEventListener('click',exportExcel);
 $('clearBtn').addEventListener('click',function(){
-  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null; defaultPeriod(); render();
+  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.m1=''; STATE.m2=''; STATE.page=1; STATE.sort=null; defaultPeriod(); render();
 });
 $('cellpop').addEventListener('click',function(){ this.style.display='none'; });
 $('reloadBtn').addEventListener('click',function(){
@@ -1832,7 +1888,7 @@ function setSrcMeta(){
 }
 function afterData(){
   setSrcMeta();
-  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null;
+  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.m1=''; STATE.m2=''; STATE.page=1; STATE.sort=null;
   STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
   defaultPeriod();
   render();
