@@ -1810,6 +1810,30 @@ function thaiDate(iso){
   var p=String(iso||'').split('-');
   return p.length===3? (p[2]+'/'+p[1]+'/'+p[0]) : String(iso||'');
 }
+/* บอกว่าตารางที่กำลังดู/ดาวน์โหลดอยู่คือข้อมูลอะไร */
+function tableCaption(short){
+  var t=STATE.tab;
+  if(t==='prod'){
+    var st=prodState(), M=PROD_MEASURES[st.m];
+    if(st.detail) return short? 'รายละเอียดยอดผลิต' : 'รายละเอียดยอดผลิตรายคัน (เที่ยว / คิว / ค่าขนส่ง)';
+    return short? ('สรุป'+M.label)
+                : ('สรุป'+M.label+' รายเดือน แยกตาม'+st.g+' (หน่วย: '+M.unit+')');
+  }
+  if(t==='sda'){
+    return (STATE.view&&STATE.view!=='row')
+      ? 'สรุปการใช้ SDA แยกตาม'+STATE.view
+      : 'การใช้ SDA รายคัน รายวัน';
+  }
+  if(t==='training'){
+    var m={pass:'เฉพาะที่อบรมผ่าน',fail:'เฉพาะที่ไม่ผ่าน',pending:'เฉพาะที่ยังไม่อบรม',nojbs:'เฉพาะรถที่ไม่มี จบส.'};
+    return 'สถานะการอบรม จบส. รายคัน'+(m[STATE.sub]? ' — '+m[STATE.sub] : '');
+  }
+  if(t==='gps')  return 'ค่าบริการ GPS รายคัน';
+  if(t==='reg')  return 'ทะเบียนรถโม่';
+  if(t==='dp')   return short? 'ใบส่งของ DP' : 'ใบส่งของ (DP) รถนอก Fleet รายเที่ยว';
+  if(t==='age')  return 'อายุ จบส. รายคน';
+  return TABS[t]? TABS[t].label : '';
+}
 function filterSummary(){
   var cfg=TABS[STATE.tab], parts=[];
   (cfg.period||[]).concat(cfg.filters).forEach(function(k){ if(STATE.f[k]) parts.push(fieldLabel(k)+': '+STATE.f[k]); });
@@ -1846,14 +1870,16 @@ function exportExcel(){
 
       ws.mergeCells(1,1,1,last);
       var t1=ws.getCell(1,1);
-      t1.value=tabLabel+' — SDA & อบรม จบส.';
+      var caption=tableCaption(), capShort=tableCaption(true);
+      t1.value=tabLabel+' — '+caption;
       t1.font={name:FONT,size:14,bold:true,color:{argb:hex}};
       ws.getRow(1).height=22;
 
       ws.mergeCells(2,1,2,last);
       var t2=ws.getCell(2,1);
-      t2.value=filterSummary();
-      t2.font={name:FONT,size:9,color:{argb:'FF64748B'}};
+      t2.value=capShort+'   ·   '+filterSummary();
+      t2.font={name:FONT,size:10,bold:true,color:{argb:'FF334155'}};
+      ws.getRow(2).height=17;
 
       ws.mergeCells(3,1,3,last);
       var t3=ws.getCell(3,1);
@@ -1928,7 +1954,9 @@ function exportExcel(){
         var blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
         var a=document.createElement('a');
         a.href=URL.createObjectURL(blob);
-        a.download=tabLabel.replace(/\s/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.xlsx';
+        var fname=(capShort&&capShort.indexOf(tabLabel)<0)? (tabLabel+'_'+capShort) : capShort;
+        a.download=fname.replace(/[\\\/\?\*\[\]:()]/g,'').replace(/\s+/g,'_').slice(0,70)+
+                   '_'+new Date().toISOString().slice(0,10)+'.xlsx';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function(){ URL.revokeObjectURL(a.href); },4000);
         loader(false);
