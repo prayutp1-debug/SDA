@@ -18,6 +18,7 @@
   --reg:#d97706; --reg-soft:#fef3c7;
   --dp:#db2777; --dp-soft:#fce7f3;
   --age:#0369a1; --age-soft:#e0f2fe;
+  --prod:#047857; --prod-soft:#d1fae5;
   --ok:#059669; --ok-soft:#d1fae5;
   --warn:#d97706; --warn-soft:#fef3c7;
   --bad:#dc2626; --bad-soft:#fee2e2;
@@ -83,6 +84,7 @@ nav.tabs button.on[data-tab="gps"]{background:linear-gradient(135deg,#0d9488,#14
 nav.tabs button.on[data-tab="reg"]{background:linear-gradient(135deg,#d97706,#f59e0b);box-shadow:0 6px 16px rgba(217,119,6,.25)}
 nav.tabs button.on[data-tab="dp"]{background:linear-gradient(135deg,#db2777,#f472b6);box-shadow:0 6px 16px rgba(219,39,119,.25)}
 nav.tabs button.on[data-tab="age"]{background:linear-gradient(135deg,#0369a1,#38bdf8);box-shadow:0 6px 16px rgba(3,105,161,.25)}
+nav.tabs button.on[data-tab="prod"]{background:linear-gradient(135deg,#047857,#34d399);box-shadow:0 6px 16px rgba(4,120,87,.25)}
 nav.tabs button small{font-weight:400;opacity:.75;margin-left:6px}
 
 .panel{background:#fff;border-radius:var(--radius);box-shadow:0 2px 14px rgba(15,23,42,.07);padding:14px;margin-bottom:12px}
@@ -111,6 +113,7 @@ nav.tabs button small{font-weight:400;opacity:.75;margin-left:6px}
 .k-slate{background:linear-gradient(135deg,#475569,#94a3b8)}
 .k-pink{background:linear-gradient(135deg,#db2777,#f472b6)}
 .k-sky{background:linear-gradient(135deg,#0369a1,#38bdf8)}
+.k-emerald{background:linear-gradient(135deg,#047857,#34d399)}
 
 /* ---------- Sub tabs / chips ---------- */
 .chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px}
@@ -469,9 +472,10 @@ function setUserStat(){
 /* =========================================================================
    2) โหลดไฟล์ Excel จากโฟลเดอร์เดียวกัน
    ========================================================================= */
-var DATA = { SDA:[], Traning:[], GPS:[], registration:[], dp:[], age:[], loadedAt:null, source:'' };
+var DATA = { SDA:[], Traning:[], GPS:[], registration:[], dp:[], age:[], prod:[], loadedAt:null, source:'' };
 var DP_SHEET  = 'ดีพีรถนอกFleet';   // ชื่อชีตดีพีรถนอก Fleet ในไฟล์ Excel
 var AGE_SHEET = 'อายุ จบส.';        // ชื่อชีตอายุ จบส. ในไฟล์ Excel
+var PROD_SHEET= 'ยอดผลิต';          // ชื่อชีตยอดผลิต ในไฟล์ Excel
 
 function sheetRows(wb,name){
   var key=null;
@@ -493,8 +497,16 @@ function sheetRows(wb,name){
   }
   return out;
 }
+/* ชีตยอดผลิตมีหลายหมื่นแถว จึงไม่อ่านตั้งแต่เปิดหน้าเว็บ
+ * เก็บไฟล์ไว้ในหน่วยความจำ แล้วค่อยอ่านตอนผู้ใช้กดเข้าแท็บยอดผลิตครั้งแรก */
+var PROD_LOADED=false, PROD_BUF=null;
+var EAGER_SHEETS=['SDA','Traning','GPS','registration'];
 function parseWorkbook(buf,srcName){
-  var wb=XLSX.read(buf,{type:'array',cellDates:true});
+  PROD_BUF = buf;
+  PROD_LOADED = false;
+  DATA.prod = [];
+  var wb=XLSX.read(buf,{type:'array',cellDates:true,
+    sheets:EAGER_SHEETS.concat([DP_SHEET,AGE_SHEET])});
   DATA.SDA          = sheetRows(wb,'SDA');
   DATA.Traning      = sheetRows(wb,'Traning');
   DATA.GPS          = sheetRows(wb,'GPS');
@@ -503,6 +515,25 @@ function parseWorkbook(buf,srcName){
   DATA.age          = sheetRows(wb,AGE_SHEET);
   DATA.loadedAt=new Date(); DATA.source=srcName;
   prepare();
+}
+/* อ่านเฉพาะชีตยอดผลิต — เรียกตอนกดแท็บครั้งแรกหรือกดโหลดใหม่ */
+function loadProdSheet(){
+  return new Promise(function(resolve,reject){
+    if(PROD_LOADED) return resolve(true);
+    if(!PROD_BUF) return reject(new Error('ยังไม่ได้โหลดไฟล์ Excel'));
+    loader(true,'กำลังโหลดข้อมูลยอดผลิต… (ชีตนี้ใหญ่ ใช้เวลาสักครู่)');
+    setTimeout(function(){                       // ให้หน้าจอวาดข้อความรอก่อน
+      try{
+        var wb=XLSX.read(PROD_BUF,{type:'array',cellDates:true,sheets:[PROD_SHEET]});
+        DATA.prod=sheetRows(wb,PROD_SHEET);
+        prepareProd();
+        PROD_LOADED=true;
+        setSrcMeta();
+        loader(false);
+        resolve(true);
+      }catch(err){ loader(false); reject(err); }
+    },60);
+  });
 }
 function loadExcel(){
   return fetch(EXCEL_FILE+'?t='+Date.now(),{cache:'no-store'})
@@ -615,9 +646,23 @@ function prepareAge(){
     r.__status = txt(pick(r,['สถานะ จบส A = Active','สถานะ จบส.','สถานะ จบส','สถานะ']));
   });
 }
+/* ตัวชี้วัดของแท็บยอดผลิต */
+var PROD_MEASURES={
+  'คิว':   {label:'ยอดผลิต',   unit:'คิว', color:'#047857', dec:1, key:'__q'},
+  'เที่ยว':{label:'ยอดเที่ยว', unit:'เที่ยว',color:'#2563eb', dec:0, key:'__t'},
+  'บาท':   {label:'ค่าขนส่ง',  unit:'บาท', color:'#d97706', dec:0, key:'__b'}
+};
+function prepareProd(){
+  DATA.prod.forEach(function(r){
+    r.__t = num(pick(r,['จำนวน (เที่ยว)','จำนวน(เที่ยว)','เที่ยว']))||0;
+    r.__q = num(pick(r,['จำนวน (คิว)','จำนวน(คิว)','คิว']))||0;
+    r.__b = num(pick(r,['ค่าขนส่ง (บาท)','ค่าขนส่ง(บาท)','ค่าขนส่ง']))||0;
+  });
+}
 function prepare(){
   prepareDP();
   prepareAge();
+  prepareProd();
   DATA.Traning.forEach(function(r){
     var t=trainingInfo(r);
     r.__cat=t.cat; r.__catLabel=t.label; r.__deadline=t.deadline; r.__date=t.dateText;
@@ -692,6 +737,10 @@ var TABS={
         filters:['สัปดาห์','division_name','dept_name','sect_name','plant_name','ผู้รับเหมา','truck_no','driver_name'],
         search:['dp_no','truck_no','driver_no','driver_name','site_no','site_name','plant_name','ผู้รับเหมา'],
         period:['ปี','เดือน'] },
+  prod:{label:'ยอดผลิต', sheet:'prod', accent:'--prod',
+        filters:['กิจการ','ภาค','แผนก','โรงงาน','ผู้รับเหมา','ขนาดโม่'],
+        search:['โรงงาน','แผนก','ผู้รับเหมา','truck_no','รหัสโรงงาน'],
+        period:['Year'] },
   age:{ label:'อายุ จบส.', sheet:'age', accent:'--age',
         filters:['กิจการ','โรงงาน','ผู้รับเหมา','ช่วงอายุ'],
         search:['รหัส จบส.','ชื่อ','สกุล','เบอร์รถ','ผู้รับเหมา','โรงงาน'] }
@@ -866,8 +915,9 @@ function sortRows(rows,cols){
 function colAlign(c){
   return c.align || ((c.cls==='num')?'right':(((c.cls==='mid')||(c.cls==='day'))?'center':'left'));
 }
-var LAST={rows:[],cols:[]};
+var LAST={rows:[],cols:[],foot:null};
 function drawTable(rows,cols,extraHead){
+  LAST.foot=null;
   var wrap=$('tablewrap');
   rows=sortRows(rows,cols);
   LAST={rows:rows,cols:cols};
@@ -1207,6 +1257,155 @@ function renderDP(rows){
   ]);
 }
 
+/* ---------- แท็บ ยอดผลิต ---------- */
+function prodState(){
+  return {
+    m: (PROD_MEASURES[STATE.sub]? STATE.sub : 'คิว'),            // ตัวชี้วัดที่เลือก
+    g: (STATE.sub2 && STATE.sub2!=='all'? STATE.sub2 : 'แผนก'),  // จัดกลุ่มตาม
+    detail: STATE.view==='detail'
+  };
+}
+function roundMeasure(v,m){
+  var d=PROD_MEASURES[m].dec, f=Math.pow(10,d);
+  return Math.round((v||0)*f)/f;
+}
+function fmtMeasure(v,m){ return nf(roundMeasure(v,m)); }
+function renderProd(rows){
+  var st=prodState(), M=PROD_MEASURES[st.m], mk=M.key;
+  var tot={__t:0,__q:0,__b:0}, plants={}, deps={}, byMonth={}, pivot={};
+  rows.forEach(function(r){
+    tot.__t+=r.__t; tot.__q+=r.__q; tot.__b+=r.__b;
+    var p=txt(r['โรงงาน']); if(p) plants[p]=1;
+    var dp=txt(r['แผนก']);  if(dp) deps[dp]=1;
+    var mo=txt(r['Month'])||'(ไม่ระบุ)';
+    if(!byMonth[mo]) byMonth[mo]={__t:0,__q:0,__b:0};
+    byMonth[mo].__t+=r.__t; byMonth[mo].__q+=r.__q; byMonth[mo].__b+=r.__b;
+    var g=txt(r[st.g])||'(ไม่ระบุ)';
+    if(!pivot[g]) pivot[g]={name:g,__t:0,__q:0,__b:0,mo:{}};
+    var row=pivot[g];
+    row.__t+=r.__t; row.__q+=r.__q; row.__b+=r.__b;
+    if(!row.mo[mo]) row.mo[mo]={__t:0,__q:0,__b:0};
+    row.mo[mo].__t+=r.__t; row.mo[mo].__q+=r.__q; row.mo[mo].__b+=r.__b;
+  });
+  var months=Object.keys(byMonth).sort(function(a,b){ return monthIndex(a)-monthIndex(b); });
+
+  $('kpis').innerHTML =
+    kpi('k-emerald','ยอดผลิตรวม',nf(Math.round(tot.__q)),'คิว') +
+    kpi('k-blue','ยอดเที่ยวรวม',nf(Math.round(tot.__t)),'เที่ยว') +
+    kpi('k-amber','ค่าขนส่งรวม',nf(Math.round(tot.__b)),'บาท') +
+    kpi('k-slate','เฉลี่ยต่อเที่ยว',tot.__t? (Math.round(tot.__q/tot.__t*100)/100)+' คิว':'-',
+        tot.__t? nf(Math.round(tot.__b/tot.__t))+' บาท/เที่ยว':'') +
+    kpi('k-violet','แผนก / โรงงาน',nf(Object.keys(deps).length)+' / '+nf(Object.keys(plants).length),
+        nf(months.length)+' เดือน');
+
+  /* ---- แถบเลือกตัวชี้วัด / จัดกลุ่ม / มุมมอง ---- */
+  var chips='<div class="chips"><span class="lbl">ตัวชี้วัด</span>'+
+    Object.keys(PROD_MEASURES).map(function(k){
+      return '<button data-m="'+esc(k)+'" class="'+(st.m===k?'on':'')+'">'+esc(PROD_MEASURES[k].label)+'</button>';
+    }).join('')+'</div>';
+  chips+='<div class="chips sub"><span class="lbl">แยกตาม</span>'+
+    ['แผนก','กิจการ','ภาค','โรงงาน','ผู้รับเหมา'].map(function(k){
+      return '<button data-g="'+esc(k)+'" class="'+(st.g===k?'on':'')+'">'+esc(k)+'</button>';
+    }).join('')+'</div>';
+  chips+='<div class="chips sub"><span class="lbl">มุมมอง</span>'+
+    [['row','สรุปรายเดือน'],['detail','รายละเอียดทุกแถว']].map(function(v){
+      return '<button data-v="'+v[0]+'" class="'+((st.detail?'detail':'row')===v[0]?'on':'')+'">'+v[1]+'</button>';
+    }).join('')+'</div>';
+  $('subchips').innerHTML=chips;
+  $('subchips').querySelectorAll('button[data-m]').forEach(function(b){
+    b.addEventListener('click',function(){ STATE.sub=b.getAttribute('data-m'); STATE.page=1; STATE.sort=null; render(); });
+  });
+  $('subchips').querySelectorAll('button[data-g]').forEach(function(b){
+    b.addEventListener('click',function(){ STATE.sub2=b.getAttribute('data-g'); STATE.page=1; STATE.sort=null; render(); });
+  });
+  $('subchips').querySelectorAll('button[data-v]').forEach(function(b){
+    b.addEventListener('click',function(){ STATE.view=b.getAttribute('data-v'); STATE.page=1; STATE.sort=null; render(); });
+  });
+
+  /* ---- แนวโน้มรายเดือน ---- */
+  var mmax=1; months.forEach(function(mo){ if(byMonth[mo][mk]>mmax) mmax=byMonth[mo][mk]; });
+  $('extra').innerHTML = months.length? ('<section class="panel"><h2>'+esc(M.label)+'รายเดือน ('+esc(M.unit)+')</h2>'+
+    months.map(function(mo){
+      var v=byMonth[mo][mk];
+      return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'+
+        '<div style="width:46px;font-size:13px;font-weight:600">'+esc(mo)+'</div>'+
+        '<div class="bar" style="flex:1;height:9px"><i style="width:'+(v/mmax*100).toFixed(1)+'%;background:'+M.color+'"></i></div>'+
+        '<b style="width:110px;text-align:right;font-size:13px">'+fmtMeasure(v,st.m)+'</b>'+
+        '<span style="width:52px;text-align:right;font-size:12.5px;color:var(--muted)">'+
+          (tot[mk]? pct(v/tot[mk]) : '-')+'</span></div>';
+    }).join('')+'</section>') : '';
+
+  $('legend').innerHTML='<span>ตัวเลขในตารางคือ'+esc(M.label)+' หน่วย '+esc(M.unit)+
+    ' — พื้นเซลล์เข้มขึ้นตามยอดที่สูงขึ้นในแถวนั้น</span>';
+
+  /* ---- มุมมองรายละเอียด ---- */
+  if(st.detail){
+    drawTable(rows,[
+      {key:'Month',label:'เดือน',cls:'mid',width:8},
+      {key:'กิจการ',label:'กิจการ'},
+      {key:'ภาค',label:'ภาค',cls:'mid'},
+      {key:'แผนก',label:'แผนก'},
+      {key:'รหัสโรงงาน',label:'รหัสโรงงาน',cls:'mid'},
+      {key:'โรงงาน',label:'โรงงาน'},
+      {key:'ผู้รับเหมา',label:'ผู้รับเหมา'},
+      {key:'truck_no',label:'เบอร์รถ',cls:'mid'},
+      {key:'ขนาดโม่',label:'ขนาดโม่',cls:'num',width:10},
+      {key:'__t',label:'จำนวน (เที่ยว)',cls:'num',width:13,numType:'number',text:function(r){ return r.__t; }},
+      {key:'__q',label:'จำนวน (คิว)',cls:'num',width:12,numType:'number',text:function(r){ return r.__q; }},
+      {key:'__b',label:'ค่าขนส่ง (บาท)',cls:'num',width:14,numType:'number',text:function(r){ return r.__b; }}
+    ]);
+    return;
+  }
+
+  /* ---- ตารางสรุป: แถว = กลุ่ม, คอลัมน์ = เดือน ---- */
+  var list=Object.keys(pivot).map(function(k){
+    var o=pivot[k];
+    o.__max=0;
+    months.forEach(function(mo){ var v=o.mo[mo]?o.mo[mo][mk]:0; if(v>o.__max) o.__max=v; });
+    return o;
+  }).sort(function(a,b){ return b[mk]-a[mk]; });
+
+  var cols=[{key:'name',label:st.g,width:26}];
+  months.forEach(function(mo){
+    cols.push({key:mo,label:mo,cls:'num',width:11,numType:'number',
+      val:function(r){ return r.mo[mo]? r.mo[mo][mk] : 0; },
+      text:function(r){ return roundMeasure(r.mo[mo]? r.mo[mo][mk] : 0, st.m); },
+      html:function(r){
+        var v=r.mo[mo]? r.mo[mo][mk] : 0;
+        if(!v) return '<td class="num" style="color:#cbd5e1">·</td>';
+        var a=r.__max? (0.07+0.33*v/r.__max) : 0.1;
+        return '<td class="num" data-k="'+esc(mo)+'" data-v="'+esc(fmtMeasure(v,st.m))+'"'+
+          ' style="background:'+M.color+Math.round(a*255).toString(16).padStart(2,'0')+'">'+
+          fmtMeasure(v,st.m)+'</td>';
+      }});
+  });
+  cols.push({key:'__rowTotal',label:'รวม',cls:'num',width:14,numType:'number',
+    val:function(r){ return r[mk]; },
+    text:function(r){ return roundMeasure(r[mk], st.m); },
+    html:function(r){
+      return '<td class="num" data-k="รวม" data-v="'+esc(fmtMeasure(r[mk],st.m))+'"'+
+        ' style="background:#f1f5f9"><b>'+fmtMeasure(r[mk],st.m)+'</b></td>';
+    }});
+  cols.push({key:'__share',label:'สัดส่วน',cls:'num',width:10,numType:'percent',
+    val:function(r){ return tot[mk]? r[mk]/tot[mk] : 0; },
+    text:function(r){ return tot[mk]? r[mk]/tot[mk] : 0; },
+    html:function(r){
+      var s=tot[mk]? r[mk]/tot[mk] : 0;
+      return '<td class="num" data-k="สัดส่วน" data-v="'+esc(pct(s))+'">'+pct(s)+'</td>';
+    }});
+
+  drawTable(list,cols);
+  LAST.foot=['รวมทั้งหมด'].concat(
+    months.map(function(mo){ return roundMeasure(byMonth[mo][mk],st.m); }),
+    [roundMeasure(tot[mk],st.m), 1]);
+  var tb=$('tablewrap').querySelector('tbody');
+  if(tb) tb.insertAdjacentHTML('beforeend',
+    '<tr style="background:#f8fafc;font-weight:700">'+
+    '<td>รวมทั้งหมด</td>'+
+    months.map(function(mo){ return '<td class="num">'+fmtMeasure(byMonth[mo][mk],st.m)+'</td>'; }).join('')+
+    '<td class="num">'+fmtMeasure(tot[mk],st.m)+'</td><td class="num">100%</td></tr>');
+}
+
 /* ---------- แท็บ อายุ จบส. ---------- */
 function renderAge(rows){
   var ages=[], band={}, senior=0, senior62=0, young=0;
@@ -1373,6 +1572,7 @@ function render(){
   else if(STATE.tab==='gps') renderGPS(rows);
   else if(STATE.tab==='dp') renderDP(rows);
   else if(STATE.tab==='age') renderAge(rows);
+  else if(STATE.tab==='prod') renderProd(rows);
   else renderReg(rows);
   renderTabbar();
 }
@@ -1390,22 +1590,34 @@ function visibleTabs(){
 function renderTabbar(){
   var html='';
   visibleTabs().forEach(function(k){
-    var n=scoped(DATA[TABS[k].sheet]||[]).length;
-    html+='<button data-tab="'+k+'" class="'+(STATE.tab===k?'on':'')+'">'+TABS[k].label+'<small>'+nf(n)+'</small></button>';
+    var lazy = (k==='prod' && !PROD_LOADED);
+    var n=lazy? 0 : scoped(DATA[TABS[k].sheet]||[]).length;
+    html+='<button data-tab="'+k+'" class="'+(STATE.tab===k?'on':'')+'">'+TABS[k].label+
+      '<small>'+(lazy? 'แตะเพื่อโหลด' : nf(n))+'</small></button>';
   });
   $('tabbar').innerHTML=html;
   $('tabbar').querySelectorAll('button').forEach(function(b){
     b.addEventListener('click',function(){
-      STATE.tab=b.getAttribute('data-tab');
-      STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null; STATE.dir=1;
-      STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
-      defaultPeriod(); render();
+      var k=b.getAttribute('data-tab');
+      if(k==='prod' && !PROD_LOADED){
+        loadProdSheet().then(function(){ openTab(k); })
+                       .catch(function(err){ alert('โหลดข้อมูลยอดผลิตไม่สำเร็จ: '+err.message); });
+        return;
+      }
+      openTab(k);
     });
   });
 }
+function openTab(k){
+  STATE.tab=k;
+  STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null; STATE.dir=1;
+  STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
+  defaultPeriod(); render();
+}
 
 /* ---------- ดาวน์โหลดเป็น Excel ให้หน้าตาเหมือนบนหน้าจอ ---------- */
-var THEME_HEX={sda:'FF2563EB',training:'FF7C3AED',gps:'FF0D9488',reg:'FFD97706'};
+var THEME_HEX={sda:'FF2563EB',training:'FF7C3AED',gps:'FF0D9488',reg:'FFD97706',
+               dp:'FFDB2777',age:'FF0369A1',prod:'FF047857'};
 /* คอลัมน์รหัสต่าง ๆ — บังคับเป็นข้อความเสมอ ไม่ให้ Excel มองเป็นตัวเลข */
 var TEXT_COLS = ['เบอร์รถ','รหัส จบส.','จบส.','vendor','เลข vendor','เลข vender',
                  'ทะเบียนรถ','รหัส รง.','รหัสโรงงาน','fleet_type_no',
@@ -1524,6 +1736,21 @@ function exportExcel(){
         row.height=18;
       });
 
+      if(LAST.foot && LAST.foot.length===cols.length){
+        var frow=ws.getRow(5+rows.length);
+        LAST.foot.forEach(function(v,ci){
+          var cell=frow.getCell(ci+1);
+          cell.value=v;
+          cell.font={name:FONT,size:10,bold:true,color:{argb:'FF1E293B'}};
+          cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE2E8F0'}};
+          cell.alignment={vertical:'middle',horizontal:colAlign(cols[ci])};
+          cell.border=border;
+          if(cols[ci].numType==='percent') cell.numFmt='0.0%';
+          else if(typeof v==='number') cell.numFmt=numFormatFor(v);
+        });
+        frow.height=18;
+      }
+
       cols.forEach(function(c,i){
         var w=c.width;
         if(!w){
@@ -1537,6 +1764,7 @@ function exportExcel(){
       });
 
       ws.autoFilter={from:{row:4,column:1},to:{row:4+rows.length,column:last}};
+      ws.views=[{state:'frozen',xSplit:1,ySplit:4}];
 
       wb.xlsx.writeBuffer().then(function(buf){
         var blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -1557,8 +1785,12 @@ $('clearBtn').addEventListener('click',function(){
 $('cellpop').addEventListener('click',function(){ this.style.display='none'; });
 $('reloadBtn').addEventListener('click',function(){
   loader(true,'กำลังโหลดไฟล์ Excel ใหม่…');
-  loadExcel().then(function(){ loader(false); afterData(); })
-             .catch(function(){ loader(false); alert('โหลดไฟล์ไม่สำเร็จ — ตรวจสอบว่าไฟล์ '+EXCEL_FILE+' อยู่โฟลเดอร์เดียวกับ index.html'); });
+  var wasProd = (STATE.tab==='prod');
+  loadExcel().then(function(){
+    loader(false);
+    if(wasProd) return loadProdSheet().then(function(){ afterData(); STATE.tab='prod'; render(); });
+    afterData();
+  }).catch(function(){ loader(false); alert('โหลดไฟล์ไม่สำเร็จ — ตรวจสอบว่าไฟล์ '+EXCEL_FILE+' อยู่โฟลเดอร์เดียวกับ index.html'); });
 });
 $('logoutBtn').addEventListener('click',function(){
   SESSION=null; $('pwmodal').style.display='none'; $('cfmodal').style.display='none';
@@ -1592,11 +1824,14 @@ function startSession(u){
   $('app').style.display='block';
   afterData();
 }
-function afterData(){
+function setSrcMeta(){
   $('srcMeta').textContent = DATA.source+' · SDA '+nf(DATA.SDA.length)+' · อบรม '+nf(DATA.Traning.length)+
     ' · GPS '+nf(DATA.GPS.length)+' · ทะเบียน '+nf(DATA.registration.length)+
-    ' · ดีพี '+nf(DATA.dp.length)+' · อายุ จบส. '+nf(DATA.age.length)+
+    ' · ดีพี '+nf(DATA.dp.length)+' · อายุ จบส. '+nf(DATA.age.length)+' · ยอดผลิต '+(PROD_LOADED? nf(DATA.prod.length) : 'ยังไม่โหลด')+
     ' · อัปเดต '+(DATA.loadedAt?DATA.loadedAt.toLocaleString('th-TH'):'-');
+}
+function afterData(){
+  setSrcMeta();
   STATE.f={}; STATE.q=''; STATE.d1=''; STATE.d2=''; STATE.page=1; STATE.sort=null;
   STATE.sub='all'; STATE.sub2='all'; STATE.sub3='all'; STATE.view='row';
   defaultPeriod();
