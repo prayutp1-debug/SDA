@@ -194,6 +194,23 @@ td.day{text-align:center;padding:6px 2px;font-size:11px;min-width:26px;max-width
 .pwbtns{display:flex;gap:9px;margin-top:14px}
 .pwbtns .btn-ghost{flex:1;padding:11px}
 .pwbtns .btn-primary{flex:1.6}
+/* ---------- กราฟแท่งแนวตั้ง ---------- */
+.chartwrap{position:relative}
+.chartwrap svg{display:block;width:100%;height:auto}
+.chartwrap .grid line{stroke:#e6ebf3;stroke-width:1}
+.chartwrap .axis{stroke:#cbd5e1;stroke-width:1}
+.chartwrap text{font-family:'Sarabun',sans-serif;fill:#64748b}
+.chartwrap .xlab{font-size:12px;fill:#475569}
+.chartwrap .ylab{font-size:11px}
+.chartwrap .vlab{font-size:11.5px;font-weight:600;fill:#334155}
+.chartwrap .bar{transition:opacity .12s}
+.chartwrap .hit{fill:transparent;cursor:pointer}
+.chartwrap.hovering .bar{opacity:.38}
+.chartwrap.hovering .bar.on{opacity:1}
+.charttip{position:absolute;pointer-events:none;display:none;z-index:5;background:#1e293b;color:#fff;
+  border-radius:9px;padding:7px 11px;font-size:12.5px;line-height:1.6;white-space:nowrap;
+  box-shadow:0 8px 20px rgba(15,23,42,.25);transform:translate(-50%,-100%)}
+.charttip b{font-size:14px}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:9px}
 .legend span i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 
@@ -1311,6 +1328,96 @@ function renderDP(rows){
   ]);
 }
 
+/* ---------- กราฟแท่งแนวตั้ง: แกน X = หมวด, แกน Y = จำนวน ---------- */
+/* ขั้นของแกน Y ให้ลงตัวสวย ๆ: 1 / 2 / 2.5 / 5 / 10 คูณเลขยกกำลังสิบ */
+function niceStep(x){
+  if(!(x>0)) return 1;
+  var p=Math.pow(10,Math.floor(Math.log10(x))), n=x/p;
+  return (n<=1?1 : n<=2?2 : n<=2.5?2.5 : n<=5?5 : 10)*p;
+}
+function axisTicks(max,want){
+  if(!(max>0)) return {top:1,list:[0,1]};
+  var step=niceStep(max/(want||5)), n=Math.ceil(max/step), list=[];
+  for(var i=0;i<=n;i++) list.push(step*i);
+  return {top:step*n, list:list};
+}
+function tickText(v,top){
+  if(top>=10000000) return nf(Math.round(v/100000)/10)+'M';
+  if(top>=100000)   return nf(Math.round(v/100)/10)+'K';
+  return nf(Math.round(v*100)/100);
+}
+function columnChart(items,opt){
+  // items: [{label, value}]  opt: {color, unit, fmt, total}
+  var W=1000, H=250, PL=78, PR=18, PT=24, PB=38;
+  var pw=W-PL-PR, ph=H-PT-PB;
+  if(!items.length) return '';
+  var max=0; items.forEach(function(d){ if(d.value>max) max=d.value; });
+  var ax=axisTicks(max,5), top=ax.top, ticks=ax.list;
+  var band=pw/items.length, bw=Math.min(band*0.56,24), r=4;
+  var y=function(v){ return PT+ph-(v/top)*ph; };
+
+  var hi=0, lo=0;
+  items.forEach(function(d,i){ if(d.value>items[hi].value) hi=i; if(d.value<items[lo].value) lo=i; });
+
+  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="กราฟแท่ง '+esc(opt.title||'')+'">';
+  s+='<g class="grid">'+ticks.map(function(t){
+      return '<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+y(t).toFixed(1)+'" y2="'+y(t).toFixed(1)+'"/>';
+    }).join('')+'</g>';
+  s+=ticks.map(function(t){
+      return '<text class="ylab" x="'+(PL-10)+'" y="'+(y(t)+4).toFixed(1)+'" text-anchor="end">'+esc(tickText(t,top))+'</text>';
+    }).join('');
+  s+='<line class="axis" x1="'+PL+'" x2="'+(W-PR)+'" y1="'+y(0)+'" y2="'+y(0)+'"/>';
+
+  items.forEach(function(d,i){
+    var cx=PL+band*i+band/2, bh=Math.max((d.value/top)*ph,0), ytop=y(d.value);
+    if(bh>0){
+      var rr=Math.min(r,bh);
+      s+='<path class="bar" data-i="'+i+'" fill="'+opt.color+'" d="'+
+         'M'+(cx-bw/2)+' '+y(0)+' V'+(ytop+rr)+' q0 '+(-rr)+' '+rr+' '+(-rr)+
+         ' h'+(bw-rr*2)+' q'+rr+' 0 '+rr+' '+rr+' V'+y(0)+' Z"/>';
+    }
+    if(i===hi||i===lo){
+      s+='<text class="vlab" x="'+cx+'" y="'+(ytop-8).toFixed(1)+'" text-anchor="middle">'+esc(opt.fmt(d.value))+'</text>';
+    }
+    s+='<text class="xlab" x="'+cx+'" y="'+(H-PB+22)+'" text-anchor="middle">'+esc(d.label)+'</text>';
+    s+='<rect class="hit" data-i="'+i+'" x="'+(PL+band*i)+'" y="'+PT+'" width="'+band+'" height="'+ph+'"/>';
+  });
+  s+='</svg><div class="charttip"></div>';
+  return s;
+}
+function bindChart(host,items,opt){
+  var wrap=host.querySelector('.chartwrap'); if(!wrap) return;
+  var tip=wrap.querySelector('.charttip'), svg=wrap.querySelector('svg');
+  var bars=wrap.querySelectorAll('.bar');
+  wrap.querySelectorAll('.hit').forEach(function(hit){
+    function show(e){
+      var i=+hit.getAttribute('data-i'), d=items[i];
+      wrap.classList.add('hovering');
+      bars.forEach(function(b){ b.classList.toggle('on', +b.getAttribute('data-i')===i); });
+      var box=svg.getBoundingClientRect(), hb=hit.getBoundingClientRect();
+      var bar=wrap.querySelector('.bar[data-i="'+i+'"]');
+      var bb=bar? bar.getBoundingClientRect() : hb;
+      tip.innerHTML='<div>'+esc(d.label)+'</div><b>'+esc(opt.fmt(d.value))+'</b> '+esc(opt.unit)+
+        (opt.total? '<div style="opacity:.75">'+pct(d.value/opt.total)+' ของทั้งหมด</div>' : '');
+      tip.style.display='block';
+      var x=hb.left-box.left+hb.width/2, half=tip.offsetWidth/2+4;
+      tip.style.left=Math.max(half,Math.min(x,box.width-half))+'px';
+      var above=bb.top-box.top-10;                       // วางเหนือยอดแท่ง
+      if(above-tip.offsetHeight < 0){                    // แท่งสูงจนไม่มีที่ ย้ายลงมาใต้ยอดแท่ง
+        tip.style.top=(bb.top-box.top+tip.offsetHeight+14)+'px';
+      } else {
+        tip.style.top=above+'px';
+      }
+    }
+    hit.addEventListener('mouseenter',show);
+    hit.addEventListener('mousemove',show);
+    hit.addEventListener('mouseleave',function(){
+      wrap.classList.remove('hovering'); tip.style.display='none';
+      bars.forEach(function(b){ b.classList.remove('on'); });
+    });
+  });
+}
+
 /* ---------- แท็บ ยอดผลิต ---------- */
 function prodState(){
   return {
@@ -1376,18 +1483,13 @@ function renderProd(rows){
     b.addEventListener('click',function(){ STATE.view=b.getAttribute('data-v'); STATE.page=1; STATE.sort=null; render(); });
   });
 
-  /* ---- แนวโน้มรายเดือน ---- */
-  var mmax=1; months.forEach(function(mo){ if(byMonth[mo][mk]>mmax) mmax=byMonth[mo][mk]; });
-  $('extra').innerHTML = months.length? ('<section class="panel"><h2>'+esc(M.label)+'รายเดือน ('+esc(M.unit)+')</h2>'+
-    months.map(function(mo){
-      var v=byMonth[mo][mk];
-      return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'+
-        '<div style="width:46px;font-size:13px;font-weight:600">'+esc(mo)+'</div>'+
-        '<div class="bar" style="flex:1;height:9px"><i style="width:'+(v/mmax*100).toFixed(1)+'%;background:'+M.color+'"></i></div>'+
-        '<b style="width:110px;text-align:right;font-size:13px">'+fmtMeasure(v,st.m)+'</b>'+
-        '<span style="width:52px;text-align:right;font-size:12.5px;color:var(--muted)">'+
-          (tot[mk]? pct(v/tot[mk]) : '-')+'</span></div>';
-    }).join('')+'</section>') : '';
+  /* ---- กราฟแนวโน้มรายเดือน ---- */
+  var series=months.map(function(mo){ return {label:mo, value:byMonth[mo][mk]}; });
+  var copt={color:M.color, unit:M.unit, total:tot[mk], title:M.label+'รายเดือน',
+            fmt:function(v){ return fmtMeasure(v,st.m); }};
+  $('extra').innerHTML = series.length? ('<section class="panel"><h2>'+esc(M.label)+'รายเดือน ('+esc(M.unit)+')</h2>'+
+    '<div class="chartwrap">'+columnChart(series,copt)+'</div></section>') : '';
+  if(series.length) bindChart($('extra'),series,copt);
 
   $('legend').innerHTML='<span>ตัวเลขในตารางคือ'+esc(M.label)+' หน่วย '+esc(M.unit)+
     ' — พื้นเซลล์เข้มขึ้นตามยอดที่สูงขึ้นในแถวนั้น</span>';
