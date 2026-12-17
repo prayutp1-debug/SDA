@@ -601,6 +601,17 @@ function trainingInfo(row){
   if(/ไม่ผ่าน/.test(res)) return {cat:'fail',label:'ไม่ผ่าน',deadline:'',dateText:dText};
   return {cat:'pass',label:'ผ่าน',deadline:'',dateText:dText};
 }
+/* เวลาดีพี — รับได้ทั้ง "09:52", "9:52:00" และเวลาที่ Excel เก็บเป็นวันที่ */
+function dpTimeText(v){
+  if(isDate(v)) return d2(v.getHours())+':'+d2(v.getMinutes());
+  var s=txt(v); if(!s) return '';
+  var m=s.match(/(\d{1,2})\s*:\s*(\d{2})/);
+  return m? (d2(parseInt(m[1],10))+':'+m[2]) : s;
+}
+function dpTimeMinutes(s){
+  var m=txt(s).match(/^(\d{1,2}):(\d{2})$/);
+  return m? parseInt(m[1],10)*60+parseInt(m[2],10) : 0;
+}
 /* สัปดาห์นับต่อเนื่องทั้งปี เดือนละ 4 สัปดาห์
  * ในแต่ละเดือน: 1-7, 8-14, 15-21, 22 ถึงสิ้นเดือน
  * ม.ค. = Week 1-4, ก.พ. = Week 5-8, ... ธ.ค. = Week 45-48 */
@@ -633,10 +644,12 @@ function prepareDP(){
       r['สัปดาห์']  = wi.label;
       WEEK_RANGE[wi.label]={from:wi.from,to:wi.to};
       r.__dpDate    = txt(d);
-      r.__dpSort    = d.getTime();
+      r.__dpTime    = dpTimeText(pick(r,['dp_time','เวลา']));
+      r.__dpSort    = d.getTime() + dpTimeMinutes(r.__dpTime)*60000;   // เรียงตามวันแล้วตามเวลา
       r.__dpISO     = d.getFullYear()+'-'+d2(d.getMonth()+1)+'-'+d2(d.getDate());
     } else {
-      r['ปี']=''; r['เดือน']=''; r['สัปดาห์']=''; r.__dpDate=txt(raw); r.__dpSort=0; r.__dpISO='';
+      r['ปี']=''; r['เดือน']=''; r['สัปดาห์']='';
+      r.__dpDate=txt(raw); r.__dpTime=dpTimeText(pick(r,['dp_time','เวลา'])); r.__dpSort=0; r.__dpISO='';
     }
     r.__qty = num(pick(r,['จำนวน (คิว)','จำนวน(คิว)','จำนวน']))||0;
     r.__fee = num(pick(r,['ค่าขนส่ง (บาท/เที่ยว)','ค่าขนส่ง(บาท/เที่ยว)','ค่าขนส่ง']))||0;
@@ -891,7 +904,7 @@ function dateBounds(){
 var FIELD_LABEL={ division_name:'กิจการ', dept_name:'ภาค', sect_name:'แผนก',
   plant_no:'รหัสโรงงาน', plant_name:'โรงงาน', dp_date:'วันที่', dp_no:'เลขที่ DP',
   driver_no:'รหัสคนขับ', driver_name:'ชื่อคนขับ', spd2_no:'ระยะขนส่ง', site_no:'รหัสหน่วยงาน',
-  site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ' };
+  site_name:'ชื่อหน่วยงาน', truck_no:'เบอร์รถ', dp_time:'เวลา' };
 function fieldLabel(k){ return FIELD_LABEL[k]||k; }
 function renderFilters(){
   var cfg=TABS[STATE.tab], host=$('filters'), html='';
@@ -1315,6 +1328,10 @@ function renderDP(rows){
      val:function(r){ return r.__dpSort; },
      text:function(r){ return r.__dpDate; },
      html:function(r){ return '<td class="mid" data-k="วันที่" data-v="'+esc(r.__dpDate)+'">'+esc(r.__dpDate)+'</td>'; }},
+    {key:'dp_time',label:'เวลา',cls:'mid',width:8,
+     val:function(r){ return dpTimeMinutes(r.__dpTime); },
+     text:function(r){ return r.__dpTime; },
+     html:function(r){ return '<td class="mid" data-k="เวลา" data-v="'+esc(r.__dpTime)+'">'+esc(r.__dpTime||'-')+'</td>'; }},
     {key:'dp_no',label:'เลขที่ DP',cls:'mid'},
     {key:'truck_no',label:'เบอร์รถ',cls:'mid'},
     {key:'driver_no',label:'รหัสคนขับ',cls:'mid'},
@@ -1788,7 +1805,7 @@ var THEME_HEX={sda:'FF2563EB',training:'FF7C3AED',gps:'FF0D9488',reg:'FFD97706',
 var TEXT_COLS = ['เบอร์รถ','รหัส จบส.','จบส.','vendor','เลข vendor','เลข vender',
                  'ทะเบียนรถ','รหัส รง.','รหัสโรงงาน','fleet_type_no',
                  'dp_no','เลขที่ dp','driver_no','รหัสคนขับ','site_no','รหัสหน่วยงาน',
-                 'truck_no','plant_no','spd2_no','ระยะขนส่ง','no','ลำดับ'];
+                 'truck_no','plant_no','spd2_no','ระยะขนส่ง','no','ลำดับ','dp_time','เวลา'];
 function isTextCol(c){
   var a=normKey(c.label), b=normKey(c.key);
   for(var i=0;i<TEXT_COLS.length;i++){
